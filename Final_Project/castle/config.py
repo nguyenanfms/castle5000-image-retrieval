@@ -23,6 +23,7 @@ class Config:
     image_metadata_dir: Path | None = None
     partner_repo_dir: Path | None = None
     metadata_weight: float = 0.5
+    exclude_file: Path | None = None
 
     @property
     def model_id(self):
@@ -30,7 +31,8 @@ class Config:
 
 
 def load_config(path=None):
-    path = Path(path or ROOT / "config.json").resolve()
+    local = ROOT / "config.local.json"
+    path = Path(path or (local if local.is_file() else ROOT / "config.json")).resolve()
     values = json.loads(path.read_text(encoding="utf-8-sig"))
     root = path.parent
 
@@ -46,6 +48,7 @@ def load_config(path=None):
                  artifacts_dir=resolve(values.pop("artifacts_dir", "artifacts")),
                  cache_dir=resolve(values.pop("cache_dir", ".cache")),
                  metadata_csv=optional_path("metadata_csv"),
+                 exclude_file=optional_path("exclude_file"),
                  image_metadata_dir=optional_path("image_metadata_dir"),
                  partner_repo_dir=optional_path("partner_repo_dir"),
                  **values)

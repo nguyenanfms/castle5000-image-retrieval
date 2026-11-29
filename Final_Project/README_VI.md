@@ -6,6 +6,8 @@ Bản 0.1, chuẩn bị cho thi thử 23/11/2026. Đây là hệ thống local d
 
 ## 1. Đặt code đúng chỗ
 
+Khi chạy trong repo chung, Castle Local ghi kết quả tìm kiếm và các đề xuất KIS/QA vào nhật ký ở thư mục gốc. Xem [cách xuất CSV và đối chiếu hạng ảnh](../docs/SEARCH_HISTORY.md). Có thể dùng `config.local.json` cạnh `config.json` cho đường dẫn ảnh, metadata và trọng số trên máy. Cấu hình cục bộ được ưu tiên khi khởi động. Dùng `.\scripts\start.ps1 -Port 8001` để chạy song song với ứng dụng chính.
+
 Mở PowerShell trong `Final_Project/` của nhánh `ph`. Đặt bộ ảnh Castle5000 đã được cấp vào `data/`, giữ nguyên ba thư mục Batch và tên ảnh. File `config.json` và các thư mục `castle`, `web`, `scripts` nằm ngang hàng với `data`. Có thể trỏ `data_dir` trong `config.json` tới thư mục ảnh hiện có để dùng chung dữ liệu trên máy.
 
 ```

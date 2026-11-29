@@ -8,6 +8,17 @@ from types import ModuleType
 from .catalog import EXTENSIONS
 
 
+def backend_module(repo, name):
+    source = repo / "backend" / "app"
+    if not source.is_dir():
+        raise FileNotFoundError("Không tìm thấy backend/app của repo partner.")
+    package = "_castle_partner_metadata_" + sha256(str(source).encode()).hexdigest()[:12]
+    namespace = ModuleType(package)
+    namespace.__path__ = [str(source)]
+    sys.modules.setdefault(package, namespace)
+    return import_module(f"{package}.{name}")
+
+
 def load_metadata_matcher(cfg, records):
     if not cfg.image_metadata_dir and not cfg.partner_repo_dir:
         return None
@@ -19,15 +30,8 @@ def load_metadata_matcher(cfg, records):
         return None
 
     # Load the two partner modules under their own namespace without changing sys.path.
-    source = cfg.partner_repo_dir / "backend" / "app"
-    if not source.is_dir():
-        raise FileNotFoundError("Không tìm thấy backend/app của repo partner.")
-    package = "_castle_partner_metadata_" + sha256(str(source).encode()).hexdigest()[:12]
-    namespace = ModuleType(package)
-    namespace.__path__ = [str(source)]
-    sys.modules.setdefault(package, namespace)
-    store_type = import_module(f"{package}.image_metadata").MetadataStore
-    matcher_type = import_module(f"{package}.metadata_search").MetadataMatcher
+    store_type = backend_module(cfg.partner_repo_dir, "image_metadata").MetadataStore
+    matcher_type = backend_module(cfg.partner_repo_dir, "metadata_search").MetadataMatcher
 
     # The package covers raw filenames, including frames excluded from the CLIP index.
     filenames = [record["filename"] for record in records]

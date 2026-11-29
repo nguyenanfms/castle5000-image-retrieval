@@ -8,7 +8,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auto_answer import AutoAnswer, AutoAnswerError
-from .config import load_config
+from .config import ROOT, load_config
+from .partner_metadata import backend_module
 from .dres import DresGateway, DresError
 from .index import SearchIndex
 
@@ -89,6 +90,8 @@ def create_app(cfg=None, index_factory=SearchIndex, gateway_factory=DresGateway,
                 app.state.auto_answer.close()
 
     app = FastAPI(title="Castle Local · DS314", lifespan=lifespan)
+    app.router.route_class = backend_module(ROOT.parent, "search_history_route").SearchHistoryRoute
+    app.state.search_history_source = "castle_local"
 
     @app.middleware("http")
     async def same_origin(request, call_next):

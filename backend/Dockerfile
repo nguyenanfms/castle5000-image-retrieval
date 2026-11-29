@@ -21,7 +21,7 @@ ENV PYTHONUNBUFFERED=1 \
 COPY backend/app ./backend/app
 COPY frontend ./frontend
 
-RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+RUN useradd -m -u 1000 appuser && mkdir /app/output && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 5000

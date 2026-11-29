@@ -41,6 +41,7 @@ from .schemas import (
     TaskResponse,
 )
 from .search import IndexNotBuiltError, SearchEngine
+from .search_history_route import SearchHistoryRoute
 from .search_plan import SearchPlanError, SearchPlanner
 from .search_verify import SearchVerifier
 from .query_parser import split_query
@@ -140,6 +141,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Randomly Retrieval - From text to random image =)))", lifespan=lifespan)
+app.router.route_class = SearchHistoryRoute
 
 
 def _error(

@@ -256,6 +256,13 @@ Model/cache đã có trên D. Khi cần ép search chạy từ cache: `$env:HF_H
 
 ## Lệnh tiếp tục
 
+### Tích hợp trên máy của nhóm · 29/11/2026
+
+- Tích hợp commit `10f6535` vào `main` cục bộ. Castle Local và ứng dụng chính dùng chung SQLite. Nhật ký giữ thứ tự API, gợi ý KIS/QA, truy vấn đã dịch, đáp án đề xuất, ảnh bằng chứng và mã DRES của các ứng viên có ánh xạ duy nhất.
+- Cấu hình máy này dùng bộ ảnh phẳng `../runtime-data/images`, trọng số OpenCLIP đi kèm repo và metadata trong `../data/image-metadata`. Quét 5.000 ảnh, loại 29 ảnh hiệu chuẩn, nạp 4.971 vector và ghép đủ 4.971 bản ghi metadata. Bộ ảnh phẳng giữ tên file và chỉ có nhóm `root` trong bộ lọc Batch.
+- Từ gốc repo, chạy `.\Final_Project\scripts\start.ps1 -Port 8001`. Kiểm tra bằng truy vấn thật `a laptop on the kitchen table` qua API với hai chế độ. Ảnh thứ ba là `day1_Kitchen_09_303` với CLIP và `day1_Kitchen_13_341` với hybrid. Cả hai báo cáo CSV đều ghi hạng 3 cho ID tương ứng. Đây là phép kiểm tra ghi hạng.
+- Chạy `pytest -q` cho hai ứng dụng, đạt 291 kiểm thử Python. Các lượt chuẩn bị KIS/QA và nộp bài trong kiểm thử dùng DRES mock.
+
 ```powershell
 cd D:\UIT\DS314\Final_Project
 & D:\UIT\.venvs\ml-gpu\Scripts\python.exe -m pip check

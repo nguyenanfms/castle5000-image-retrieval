@@ -755,6 +755,10 @@
       setThinking("search", "active", "Tìm theo toàn ảnh, rồi đối chiếu từng cụm theo vùng…");
       const response = await api("/api/search", {
         method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Search-Original-Query": encodeURIComponent(planKey ? JSON.parse(planKey)[0] : queryInput.value.trim()),
+        },
         body: JSON.stringify({ query, detail_queries: detailQueries, conditions, mode: "clip_region", k: Number(searchLimit.value) }),
       });
       renderResults(response.results);

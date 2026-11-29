@@ -33,7 +33,7 @@ def scan(cfg):
     if not cfg.data_dir.is_dir():
         raise ValueError(f"Khong tim thay data: {cfg.data_dir}")
     excluded = set()
-    exclude_file = cfg.data_dir / "exclude.txt"
+    exclude_file = cfg.exclude_file or cfg.data_dir / "exclude.txt"
     if exclude_file.exists():
         excluded = {s.strip().replace("\\", "/") for s in exclude_file.read_text(encoding="utf-8-sig").splitlines()
                     if s.strip() and not s.lstrip().startswith("#")}

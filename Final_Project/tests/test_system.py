@@ -1,6 +1,8 @@
 import contextlib
 import io
 import json
+import os
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -40,6 +42,8 @@ class SystemTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
+        self.history_file = self.root / "search-history.sqlite3"
+        self.enterContext(patch.dict(os.environ, {"SEARCH_HISTORY_DB": str(self.history_file)}))
         self.cfg = Config(self.root, self.root/"data", self.root/"artifacts", self.root/"cache", None)
         for batch, filename, color in [("Batch1", "08_2.jpg", "red"), ("Batch1", "08_10.jpg", "green"), ("Batch2", "08_11.jpg", "blue")]:
             p = self.cfg.data_dir / batch / filename
@@ -318,6 +322,16 @@ class SystemTest(unittest.TestCase):
                     self.assertIsNone(prepare("wrong action").raise_for_status().json()["ticket"])
                 old = prepare("red").raise_for_status().json()
                 current = prepare("màu đỏ").raise_for_status().json()
+                with contextlib.closing(sqlite3.connect(self.history_file)) as history:
+                    event = json.loads(history.execute(
+                        "SELECT event_json FROM search_events ORDER BY id DESC LIMIT 1"
+                    ).fetchone()[0])
+                self.assertEqual((event["source"], event["kind"], event["original_query"]),
+                                 ("castle_local", kind, "màu đỏ"))
+                self.assertEqual(event["ranking"][0]["item_name"], current["results"][0]["item_name"])
+                self.assertEqual(event["answer"], current["preview"]["answer"])
+                self.assertEqual(event["evidence_ids"], [current["preview"]["evidence"]["filename"]])
+                self.assertNotIn(current["ticket"], json.dumps(event))
                 self.assertEqual(c.post("/api/dres/auto/commit", json={"ticket": old["ticket"]}).status_code, 409)
                 entry = c.post("/api/dres/auto/commit", json={"ticket": current["ticket"]}).raise_for_status().json()
                 self.assertEqual((entry["kind"], entry["verdict"], entry["automatic"]), (kind, "MOCK_ACCEPTED", True))

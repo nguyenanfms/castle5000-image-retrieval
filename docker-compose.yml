@@ -19,6 +19,7 @@ services:
     volumes:
       - ./runtime-data:/app/data:ro
       - ./runtime:/app/runtime:ro
+      - retrieval_output:/app/output
     expose:
       - "5000"
     healthcheck:
@@ -39,3 +40,6 @@ services:
 networks:
   dres_net:
     external: false
+
+volumes:
+  retrieval_output:
