@@ -6,7 +6,7 @@
   <title>Castle Search</title>
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
-  <link rel="stylesheet" href="/style.css?v=castle-v2-history-1" />
+  <link rel="stylesheet" href="/style.css?v=castle-v2-metrics-2" />
 </head>
 <body>
   <main>
@@ -148,7 +148,7 @@
           <label class="verify-toggle" for="search-verify-toggle">
             <input type="checkbox" id="search-verify-toggle" checked />
             <span class="verify-switch" aria-hidden="true"></span>
-            <span>Lọc bằng Gemini</span>
+            <span>Lọc bằng LLM</span>
           </label>
           <label>Số ảnh tối đa <input id="verify-limit" type="number" min="1" max="16" value="4" style="width:4em"></label>
         </div>
@@ -269,13 +269,17 @@
         <p id="lightbox-id" class="lightbox-id"></p>
         <button id="inspector-close" type="button" hidden>Đóng</button>
       </div>
-      <section id="lightbox-neighbors" class="neighbor-strip" aria-label="Khung hình lân cận" hidden>
-        <p class="neighbor-title">Khung lân cận cùng giờ <small>(phím ← →)</small></p>
+      <details id="image-review" class="image-segment" hidden>
+        <summary>Kiểm chứng LLM <span id="image-review-state"></span></summary>
+        <section id="lightbox-verify" class="verify-panel"></section>
+      </details>
+      <details id="lightbox-neighbors" class="neighbor-strip" aria-label="Khung hình lân cận" hidden>
+        <summary class="neighbor-title">Khung lân cận cùng giờ <small>(phím ← →)</small></summary>
         <div id="lightbox-neighbor-list" class="neighbor-list"></div>
-      </section>
-      <section id="lightbox-verify" class="verify-panel" hidden></section>
+      </details>
       <button type="button" id="lightbox-open-chat-btn" class="qa-link-btn" hidden>Hỏi về ảnh này</button>
-      <div id="search-region-evidence" hidden></div>
+      <details id="region-disclosure" class="image-segment"><summary>Vùng ảnh và điều kiện</summary>
+      <div id="search-region-evidence" hidden></div></details>
       <button id="matched-toggle" type="button" aria-pressed="false" hidden>Xem vùng khớp truy vấn</button>
       <div id="matched-description" hidden></div>
 
@@ -327,9 +331,9 @@
 
   <dialog id="history-dialog" aria-labelledby="history-title">
     <header><h2 id="history-title">Nhật ký truy vấn</h2><button type="button" id="close-history">Đóng</button></header>
-    <p id="history-status" role="status"></p><section id="history-list"></section>
+    <p id="history-metrics" aria-live="polite"></p><p id="history-status" role="status"></p><section id="history-list"></section>
     <button type="button" id="more-history" hidden>Xem thêm</button>
   </dialog>
-  <script src="/app.js?v=castle-v2-history-1"></script>
+  <script src="/app.js?v=castle-v2-metrics-2"></script>
 </body>
 </html>

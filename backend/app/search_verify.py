@@ -279,11 +279,25 @@ class SearchVerifier:
                 errors.append(getattr(result, "message", None) or type(result).__name__)
                 continue
             verdicts.update(result)
-        verdicts = await self._zoom_confirm(query, requirements, verdicts, language, deadline)
+            omitted = [image_id for image_id in batch if image_id not in result]
+            if omitted and deadline - time.monotonic() > 3:
+                try:
+                    verdicts.update(await self._verify_batch(query, requirements, omitted, language, deadline))
+                except (QAClientError, OSError, TimeoutError, ValueError) as exc:
+                    errors.append(type(exc).__name__)
+        try:
+            verdicts = await self._zoom_confirm(query, requirements, verdicts, language, deadline)
+        except (QAClientError, OSError, TimeoutError, ValueError) as exc:
+            errors.append(type(exc).__name__)
+            verdicts = {key: {**value, "match": "partial" if value["match"] == "yes" else value["match"]}
+                        for key, value in verdicts.items()}
+        missing = [image_id for image_id in chosen if image_id not in verdicts]
+        if missing and not errors:
+            errors.append("LLM trả thiếu kết quả ảnh.")
         response = {"requirements": requirements, "checked_ids": [i for i in chosen if i in verdicts],
                     "metadata_ranked": reranked,
                     "skipped_near_duplicates": skipped,
-                    "verdicts": verdicts, "errors": errors,
+                    "verdicts": verdicts, "unresolved_ids": missing, "errors": errors,
                     "took_ms": int((time.perf_counter() - started) * 1000), "cache_hit": False}
         if verdicts and not errors:
             self.cache[key] = response
@@ -413,4 +427,7 @@ class SearchVerifier:
         prompt = "Return ONLY JSON matching output_schema.\n" + json.dumps(task, ensure_ascii=False)
         raw = await structured_call(self.qa_service.client, prompt, evidence, deadline, VERIFY_SCHEMA)
         whole = next((r["id"] for r in requirements if r["text"].startswith("Whole description")), None)
-        return parse_verdicts(raw, set(batch), {r["id"] for r in requirements}, whole)
+        # A missing or malformed decision needs another attempt, even if the row has a box.
+        images = raw.get("images") if isinstance(raw, dict) else None
+        valid = [row for row in images if isinstance(row, dict) and row.get("match") in MATCHES] if isinstance(images, list) else []
+        return parse_verdicts({"images": valid}, set(batch), {r["id"] for r in requirements}, whole)

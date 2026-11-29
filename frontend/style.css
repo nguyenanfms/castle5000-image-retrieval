@@ -1504,3 +1504,13 @@ li[data-state="skip"] .thinking-dot { background:transparent; border:1.5px dashe
 #history-list details { padding:.85rem 0; border-top:1px solid #475569; }
 #history-list summary { cursor:pointer; overflow-wrap:anywhere; }
 #history-list ol { max-height:14rem; overflow:auto; }
+
+.image-segment { width:100%; padding:.55rem 0; border-top:1px solid var(--border); }
+.image-segment > summary { cursor:pointer; font-weight:600; }
+#image-review-state { float:right; }
+.image-segment .verify-panel { border:0; padding:.7rem 0 0; }
+.history-grade { display:flex; flex-wrap:wrap; gap:.6rem; align-items:end; padding:.7rem 0; }
+.history-grade label { display:grid; flex:1; gap:.3rem; }
+.history-grade input { min-width:10rem; padding:.45rem; }
+.history-grade output { width:100%; }
+#history-metrics { font-weight:600; }

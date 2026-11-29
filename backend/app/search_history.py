@@ -53,9 +53,60 @@ def history_page(path: Path, owner: str, before: int | None) -> dict:
                WHERE json_extract(event_json, '$.owner') = ? AND (? IS NULL OR id < ?)
                ORDER BY id DESC LIMIT 21""", (owner, before, before)
         ).fetchall()
+        labels = {}
+        summary = None
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='relevance'").fetchone():
+            labels = dict(db.execute("""
+                SELECT r.event_id,r.labels FROM relevance r JOIN search_events e ON e.id=r.event_id
+                WHERE json_extract(e.event_json,'$.owner')=? AND (? IS NULL OR e.id < ?)
+                ORDER BY e.id DESC LIMIT 21""", (owner, before, before)))
+            summary = _aggregate(db, owner)
     events = []
     for ident, timestamp, endpoint, raw in rows[:20]:
         event = json.loads(raw)
         event.pop("owner", None)
+        event["expected_ids"] = json.loads(labels.get(ident, "[]"))
+        event["metrics"] = _metrics(event.get("ranking") or [], event["expected_ids"])
         events.append(dict(event, history_id=ident, timestamp=timestamp, endpoint=endpoint))
-    return {"events": events, "next": events[-1]["history_id"] if len(rows) > 20 else None}
+    return {"events": events, "summary": summary, "next": events[-1]["history_id"] if len(rows) > 20 else None}
+
+
+def _metrics(ranking, labels):
+    def key(name):
+        return name.strip().removeprefix("day1_Kitchen_").removesuffix(".jpg").removesuffix(".jpeg")
+    relevant = {key(name) for name in labels}
+    if not relevant:
+        return None
+    ranks = [item["rank"] for item in ranking if key(item["image_id"]) in relevant]
+    first = min(ranks, default=None)
+    return {"rank": first, "rr": 1 / first if first else 0,
+            **{f"hit{k}": int(bool(first and first <= k)) for k in (1, 5, 10)}}
+
+
+def _aggregate(db, owner):
+    row = db.execute("""
+        SELECT count(*), avg(rr), avg(hit1), avg(hit5), avg(hit10)
+        FROM relevance WHERE owner=?""", (owner,)).fetchone()
+    return dict(zip(("count","mrr","hit1","hit5","hit10"), row))
+
+
+def save_relevance(path, owner, history_id, labels):
+    if not path.exists():
+        return None
+    with closing(sqlite3.connect(path)) as db, db:
+        row = db.execute("""SELECT event_json FROM search_events WHERE id=?
+                            AND json_extract(event_json,'$.owner')=?""", (history_id, owner)).fetchone()
+        if not row or json.loads(row[0]).get("ranking") is None:
+            return None
+        db.execute("""CREATE TABLE IF NOT EXISTS relevance (
+            event_id INTEGER PRIMARY KEY, owner TEXT NOT NULL, labels TEXT NOT NULL,
+            rr REAL NOT NULL, hit1 INTEGER NOT NULL, hit5 INTEGER NOT NULL, hit10 INTEGER NOT NULL)""")
+        labels = list(dict.fromkeys(label.strip() for label in labels))
+        metrics = _metrics(json.loads(row[0])["ranking"], labels)
+        if metrics:
+            db.execute("INSERT OR REPLACE INTO relevance VALUES (?,?,?,?,?,?,?)",
+                       (history_id, owner, json.dumps(labels), metrics["rr"], metrics["hit1"],
+                        metrics["hit5"], metrics["hit10"]))
+        else:
+            db.execute("DELETE FROM relevance WHERE event_id=?", (history_id,))
+        return {"metrics": metrics, "summary": _aggregate(db, owner)}

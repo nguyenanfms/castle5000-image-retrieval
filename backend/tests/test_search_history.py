@@ -6,7 +6,7 @@ import httpx
 from fastapi import FastAPI, HTTPException
 
 from backend.app.schemas import QARequest, QAResponse, SearchRequest, SearchResponse
-from backend.app.search_history import read_events
+from backend.app.search_history import append_event, history_page, read_events, save_relevance
 from backend.app.search_history_report import main as report
 from backend.app.search_history_route import SearchHistoryRoute
 
@@ -101,3 +101,19 @@ async def test_unwritable_history_leaves_search_response_usable(monkeypatch, tmp
     assert response.json() == {"results": [{"id": "02_001.jpg"}]}
     assert "Search history write failed" in caplog.text
     assert "secret test query" not in caplog.text
+def test_relevance_updates_metrics_without_counting_an_attempt_twice(tmp_path):
+    path = tmp_path / "history.sqlite3"
+    for _ in range(2):
+        append_event(path, "today", "/api/search", {
+            "owner": "alice", "ranking": [{"rank": 1, "image_id": "08_1.jpg"},
+                                           {"rank": 2, "image_id": "08_2.jpg"}],
+        })
+    assert save_relevance(path, "bob", 1, ["08_1"]) is None
+    assert save_relevance(path, "alice", 1, ["day1_Kitchen_08_2"])["metrics"]["rank"] == 2
+    summary = save_relevance(path, "alice", 2, ["missing"])["summary"]
+    assert summary == {"count": 2, "mrr": .25, "hit1": 0, "hit5": .5, "hit10": .5}
+    save_relevance(path, "alice", 1, ["08_1.jpg"])
+    page = history_page(path, "alice", None)
+    assert page["summary"]["count"] == 2 and page["summary"]["mrr"] == .5
+    assert page["events"][1]["expected_ids"] == ["08_1.jpg"]
+    assert save_relevance(path, "alice", 2, [])["summary"]["mrr"] == 1

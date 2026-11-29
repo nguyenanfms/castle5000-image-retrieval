@@ -395,7 +395,7 @@
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = "search-rejected-toggle";
-      const label = () => showRejectedResults ? `Ẩn ${rejected} ảnh không khớp` : `Hiện ${rejected} ảnh Gemini đánh giá không khớp`;
+      const label = () => showRejectedResults ? `Ẩn ${rejected} ảnh không khớp` : `Hiện ${rejected} ảnh LLM đánh giá không khớp`;
       toggle.textContent = label();
       toggle.addEventListener("click", () => {
         showRejectedResults = !showRejectedResults;
@@ -866,7 +866,7 @@
   // ---- Search "thinking": one live line per stage, with timing and a short result. ----
   const THINKING_STEPS = [
     ["plan", "Hiểu câu", "plan"], ["search", "Tìm", "search"], ["filter", "Lọc điều kiện", "filter"],
-    ["verify", "Gemini kiểm", "verify"], ["zoom", "Phóng to", "zoom"],
+    ["verify", "LLM kiểm", "verify"], ["zoom", "Phóng to", "zoom"],
   ];
   let thinking = null;
   let thinkingTimer = null;
@@ -989,6 +989,39 @@
 
   const historyDialog = $("history-dialog");
   let historyLoad = 0, historyCursor = null;
+  function historySummary(summary) {
+    const el = $("history-metrics");
+    const pct = value => (100 * value).toFixed(1) + "%";
+    el.textContent = summary?.count ? [
+      summary.count + " lượt đã chấm", "MRR " + summary.mrr.toFixed(3),
+      ...[1,5,10].map(k => "Hit@" + k + " " + pct(summary["hit" + k]))
+    ].join(" · ") : "Nhập ID ảnh đúng cho từng lượt để tính MRR và Hit@K.";
+  }
+  function relevanceEditor(event) {
+    const form = document.createElement("form"), label = document.createElement("label");
+    const input = document.createElement("input"), save = document.createElement("button");
+    const score = document.createElement("output");
+    form.className = "history-grade";
+    label.textContent = "ID ảnh đúng (cách nhau bằng dấu phẩy)";
+    input.value = (event.expected_ids || []).join(", ");
+    label.append(input); save.textContent = "Lưu đáp án"; form.append(label, save, score);
+    function show(metrics) {
+      score.textContent = metrics ? (metrics.rank ? "Ảnh đúng đầu tiên ở hạng " + metrics.rank :
+        "Không tìm thấy ảnh đúng") + " · RR " + metrics.rr.toFixed(3) : "Chưa chấm";
+    }
+    show(event.metrics);
+    form.onsubmit = async e => {
+      e.preventDefault(); save.disabled = true;
+      try {
+        const answer = await api("/api/search-history/" + event.history_id + "/relevance", {
+          method: "PUT", body: JSON.stringify({image_ids: input.value.split(/[,;\s]+/).filter(Boolean)})
+        });
+        show(answer.metrics); historySummary(answer.summary);
+      } catch (err) { score.textContent = err.message; }
+      finally { save.disabled = false; }
+    };
+    return form;
+  }
   async function loadHistory(append) {
     const token = ++historyLoad;
     const list = $("history-list"), more = $("more-history"), status = $("history-status");
@@ -998,6 +1031,7 @@
     try {
       const page = await api("/api/search-history" + (append ? "?before=" + historyCursor : ""));
       if (token !== historyLoad) return;
+      historySummary(page.summary);
       for (const event of page.events) {
         const details = document.createElement("details"), summary = document.createElement("summary");
         const ids = event.ranking?.map(row => row.image_id) || event.evidence_ids || [];
@@ -1011,10 +1045,13 @@
         for (const id of ids) {
           const item = document.createElement("li"); item.textContent = id; order.append(item);
         }
-        details.append(order); list.append(details);
+        if (Array.isArray(event.ranking)) details.append(relevanceEditor(event));
+        const ranked = document.createElement("details"), caption = document.createElement("summary");
+        caption.textContent = "Xem danh sách ảnh"; ranked.append(caption, order);
+        details.append(ranked); list.append(details);
       }
       historyCursor = page.next; more.hidden = !page.next;
-      status.textContent = list.children.length ? "Thứ tự ảnh do hệ thống truy xuất trả về." : "Chưa có lượt tìm kiếm cho tài khoản này.";
+      status.textContent = list.children.length ? "Độ đo dùng thứ tự truy xuất trước bước lọc LLM. Mỗi lượt có đáp án được tính một lần." : "Chưa có lượt tìm kiếm cho tài khoản này.";
     } catch (err) { if (token === historyLoad) status.textContent = err.message; }
   }
   $("open-history").onclick = () => { historyDialog.showModal(); loadHistory(false); };
@@ -1047,16 +1084,24 @@
       .map(({ row }) => row);
   }
 
-  let lastVerifyPlan = null;
+  let lastVerifyPlan = null, verificationState = "idle";
+  let imageReviewActive = false;
+  function refreshImageReview() {
+    if (imageReviewActive && currentImageId && !lightbox.hidden) {
+      renderVerification(currentResults.find(row => row.id === currentImageId));
+    }
+  }
   async function verifyTopResults(plan, results, retry = false) {
     const seq = ++verifySeq;
     lastVerifyPlan = plan;
     baseRows = results;
+    verificationState = verifyToggle.checked && results.length ? "pending" : "idle";
     lastVerification = null;
     renderResults(results);
+    refreshImageReview();
 
     if (!searchV2 || !verifyToggle?.checked || !results.length) {
-      setThinking("verify", "skip", !results.length ? "Không có ảnh để kiểm" : "Đã tắt kiểm tra bằng Gemini");
+      setThinking("verify", "skip", !results.length ? "Không có ảnh để kiểm" : "Đã tắt kiểm tra bằng LLM");
       setThinking("zoom", "skip", "");
       return;
     }
@@ -1082,7 +1127,9 @@
       lastVerification = data;
       const verdicts = lastVerification.verdicts;
       const rows = currentResults.map((row) => verdicts[row.id] ? { ...row, verify: verdicts[row.id] } : row);
+      verificationState = "done";
       renderResults(orderByVerification(rows));
+      refreshImageReview();
       const counts = { yes: 0, partial: 0, no: 0 };
       Object.values(verdicts).forEach((v) => { counts[v.match] += 1; });
       const checkedCount = Object.keys(verdicts).length;
@@ -1101,6 +1148,7 @@
     } catch (err) {
       if (seq !== verifySeq) return;
       if (err.status === 401) { showLoggedOut(); return; }
+      verificationState = "failed"; refreshImageReview();
       setThinking("verify", "error", `Chưa kiểm được: ${err.message} Kết quả giữ thứ tự tìm kiếm.`, {
         action: { label: "Thử lại", run: () => verifyTopResults(lastVerifyPlan, baseRows, true) },
       });
@@ -1112,17 +1160,20 @@
     const panel = $("lightbox-verify");
     panel.replaceChildren();
     const verdict = result?.verify;
-    panel.hidden = !verdict;
-    if (!verdict) return;
-    const head = document.createElement("div");
-    head.className = "verify-head";
-    const title = document.createElement("h2");
-    title.textContent = "Gemini kiểm tra";
-    const badge = document.createElement("span");
-    badge.className = `verify-badge verify-${verdict.match}`;
-    badge.textContent = VERIFY_LABEL[verdict.match];
-    head.append(title, badge);
-    panel.append(head);
+    $("image-review").hidden = !result;
+    if (!result) return;
+    const state = $("image-review-state");
+    const missing = lastVerification?.unresolved_ids?.includes(result.id);
+    state.textContent = verdict ? VERIFY_LABEL[verdict.match] : !verifyToggle.checked ? "Đã tắt" :
+      missing || verificationState === "failed" ? "Chưa có kết luận" :
+      verificationState === "pending" ? "Đang kiểm tra" : "Chưa quét";
+    state.className = "verify-badge verify-" + (verdict?.match || "unknown");
+    if (!verdict) {
+      panel.textContent = missing || verificationState === "failed" ? "LLM chưa trả được kết quả cho ảnh này." :
+        !verifyToggle.checked ? "Bật lọc LLM để kiểm chứng các ảnh đầu." :
+        verificationState === "pending" ? "Đang chờ kết quả của lượt quét." : "Ảnh này nằm ngoài danh sách được quét.";
+      return;
+    }
     if (verdict.reason) {
       const reason = document.createElement("p");
       reason.className = "verify-reason";
@@ -1146,16 +1197,23 @@
       const state = document.createElement("small");
       state.textContent = VERIFY_STATUS[check.status];
       const text = document.createElement("span");
-      text.textContent = (texts.get(check.id) || `Yêu cầu ${check.id}`) + (check.note ? ` — ${check.note}` : "");
+      const description = (texts.get(check.id) || `Yêu cầu ${check.id}`)
+        .replace(/^Whole description.*?:\s*/i, "Toàn cảnh · ").replace(/^Visible:\s*/i, "");
+      text.textContent = description + (check.note ? ` — ${check.note}` : "");
       item.append(state, text);
       list.append(item);
     }
-    panel.append(list);
+    if (list.childElementCount) {
+      const checks = document.createElement("details"), summary = document.createElement("summary");
+      const met = verdict.requirements.filter(check => check.status === "met").length;
+      summary.textContent = `Điều kiện đạt · ${met}/${list.childElementCount}`;
+      checks.append(summary, list); panel.append(checks);
+    }
     if (verdict.boxes?.length) {
       const show = document.createElement("button");
       show.type = "button";
       show.className = "search-quiet";
-      show.textContent = "Xem vùng Gemini chỉ ra";
+      show.textContent = "Xem vùng LLM chỉ ra";
       show.addEventListener("click", () => highlightEvidenceRegions(verdict.boxes));
       panel.append(show);
     }
@@ -1251,6 +1309,7 @@
     // QA evidence must never inherit conditions or highlights from a prior KIS search.
     const inQa = Boolean(qaEvidence) || Boolean(retrievalQaPanel && !retrievalQaPanel.hidden);
     const result = inQa ? null : currentResults.find((row) => row.id === id);
+    imageReviewActive = !inQa;
     if (searchV2) {
       if (!inQa) {
         selectedSearchImage = id;
@@ -1258,13 +1317,18 @@
         cards.forEach((card) => card.setAttribute("aria-pressed", String(card.dataset.id === id)));
       }
       renderDemoEvidence(result, qaEvidence);
+      if (imageChanged) {
+        $("image-review").open = false;
+        $("region-disclosure").open = false;
+      }
+      $("region-disclosure").hidden = $("search-region-evidence").hidden;
       renderVerification(result);
       renderNeighbors(id);
       // One verdict per image: once Gemini has checked it, the region list is only a hint.
       const regionPanel = $("search-region-evidence");
       if (regionPanel?.dataset) regionPanel.dataset.secondary = String(Boolean(result?.verify));
       const regionHeading = regionPanel?.querySelector?.(".evidence-header h2");
-      if (regionHeading) regionHeading.textContent = result?.verify ? "Vùng RegionCLIP gợi ý" : "Điều kiện trên ảnh";
+      if (regionHeading) regionHeading.textContent = result?.verify ? "Vùng ảnh gợi ý" : "Điều kiện trên ảnh";
     } else {
       renderMatchedRegions(result?.matches || []);
       lightboxImg.onload = () => {

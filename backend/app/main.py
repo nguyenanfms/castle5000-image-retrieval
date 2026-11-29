@@ -42,7 +42,7 @@ from .schemas import (
 )
 from .search import IndexNotBuiltError, SearchEngine
 from .search_history_route import SearchHistoryRoute
-from .search_history import history_page, history_path
+from .search_history import history_page, history_path, save_relevance
 from .search_plan import SearchPlanError, SearchPlanner
 from .search_verify import SearchVerifier
 from .query_parser import split_query
@@ -206,6 +206,22 @@ async def search_history(request: Request, before: int | None = None):
     return await asyncio.to_thread(history_page, history_path(), request.state.history_owner, before)
 
 
+class RelevanceInput(BaseModel):
+    image_ids: list[str] = Field(max_length=500)
+
+
+@app.put("/api/search-history/{history_id}/relevance")
+async def grade_history(history_id: int, body: RelevanceInput, request: Request):
+    _require_session(request)
+    if any(not image_id.strip() or len(image_id) > 256 for image_id in body.image_ids):
+        raise HTTPException(422, "ID ảnh không hợp lệ")
+    result = await asyncio.to_thread(save_relevance, history_path(), request.state.history_owner,
+                                     history_id, body.image_ids)
+    if result is None:
+        raise HTTPException(404, "Không tìm thấy lượt có bảng xếp hạng")
+    return result
+
+
 def _require_competition(request: Request) -> None:
     if getattr(request.app.state, 'qa_local_mode', False):
         raise HTTPException(409, {'code': 'competition_disabled', 'message': 'Chế độ thử QA không kết nối DRES'})
@@ -334,7 +350,7 @@ async def verify_search(req: SearchVerifyRequest, request: Request):
     session = _require_session(request)
     verifier = getattr(request.app.state, 'search_verifier', None)
     if verifier is None or not verifier.ready():
-        return _error('verify_unavailable', 'Chưa cấu hình Gemini cho bước kiểm tra ảnh.', 503)
+        return _error('verify_unavailable', 'Chưa cấu hình LLM hỗ trợ hình ảnh cho bước kiểm chứng.', 503)
     if not request.app.state.verify_limiter.allow(session.username):
         return _error('rate_limited', 'Kiểm tra ảnh quá nhanh, vui lòng chờ.', 429)
     ids = [image_id for image_id in req.image_ids if request.app.state.search_engine.has_id(image_id)]
