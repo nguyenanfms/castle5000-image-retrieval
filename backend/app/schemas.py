@@ -73,6 +73,7 @@ class SearchRequest(BaseModel):
 
 
 class SearchVerifyRequest(BaseModel):
+    limit: int | None = Field(default=None, ge=1, le=50)
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     query: str = Field(min_length=1, max_length=_settings.query_max_len)
     detail_queries: list[str] = Field(default_factory=list, max_length=5)

@@ -6,7 +6,7 @@
   <title>Castle Search</title>
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
-  <link rel="stylesheet" href="/style.css?v=castle-search-unified-49" />
+  <link rel="stylesheet" href="/style.css?v=castle-v2-history-1" />
 </head>
 <body>
   <main>
@@ -41,7 +41,7 @@
       <header class="search-header">
         <h1>Castle Search</h1>
         <div class="search-navigation">
-          <a id="search-version-link" href="/search-v2/">Tìm theo vùng</a>
+          <button type="button" id="open-history">Nhật ký</button>
           <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Chế độ tra cứu">
             <button type="button" id="tab-search-btn" class="tab-btn active" role="tab" aria-selected="true">Tìm ảnh</button>
             <button type="button" id="tab-retrieval-qa-btn" class="tab-btn" role="tab" aria-selected="false" hidden>Hỏi đáp</button>
@@ -148,8 +148,9 @@
           <label class="verify-toggle" for="search-verify-toggle">
             <input type="checkbox" id="search-verify-toggle" checked />
             <span class="verify-switch" aria-hidden="true"></span>
-            <span>Gemini kiểm 4 ảnh đầu</span>
+            <span>Lọc bằng Gemini</span>
           </label>
+          <label>Số ảnh tối đa <input id="verify-limit" type="number" min="1" max="16" value="4" style="width:4em"></label>
         </div>
         <div id="search-plan-editor" hidden>
           <form id="search-plan-form">
@@ -324,6 +325,11 @@
     </div>
   </div>
 
-  <script src="/app.js?v=castle-search-unified-49"></script>
+  <dialog id="history-dialog" aria-labelledby="history-title">
+    <header><h2 id="history-title">Nhật ký truy vấn</h2><button type="button" id="close-history">Đóng</button></header>
+    <p id="history-status" role="status"></p><section id="history-list"></section>
+    <button type="button" id="more-history" hidden>Xem thêm</button>
+  </dialog>
+  <script src="/app.js?v=castle-v2-history-1"></script>
 </body>
 </html>

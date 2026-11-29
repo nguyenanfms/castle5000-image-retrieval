@@ -8,7 +8,7 @@ Backend tự lưu mỗi lượt `POST /api/search` và `POST /api/qa` trả thà
 
 ## Sau khi có ID ảnh đúng
 
-Castle Local trong `Final_Project/` dùng chung cơ sở dữ liệu với backend chính. Cột `source` trong CSV có giá trị `castle_local` hoặc `retrieval`. Khi chạy Castle Local, lượt tìm ảnh lưu chế độ thực tế (`clip` hoặc `hybrid`), bộ lọc và ảnh dùng để tìm ảnh tương tự. Lượt tự động KIS/QA lưu gợi ý gốc, truy vấn đã dùng, thứ tự ứng viên, đáp án đề xuất và ảnh bằng chứng tại bước chuẩn bị. Có thể đối chiếu tên file hoặc mã DRES, chẳng hạn `08_353.jpg` và `day1_Kitchen_08_353`. Trạng thái `prepared` cho biết có đề xuất để nộp.
+Trong V2, chọn **Nhật ký** để xem các lượt của tài khoản hiện tại, rồi mở từng lượt để xem ID ảnh theo thứ hạng. Các bản ghi cũ chưa gắn tài khoản vẫn có thể xuất bằng công cụ CSV cục bộ.
 
 1. Từ thư mục gốc repo, xuất danh sách các lượt tìm kiếm và ID đã trả.
 

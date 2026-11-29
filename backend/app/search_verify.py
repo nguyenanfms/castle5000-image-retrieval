@@ -262,12 +262,12 @@ class SearchVerifier:
 
     async def verify(self, query, details, conditions, image_ids, language="vi", limit=8):
         requirements = requirements_for(details, conditions, query)
-        image_ids, reranked = await self.metadata_order(query, details, image_ids, max(limit * 2, 8))
-        chosen, skipped = pick_diverse(image_ids, self.engine, limit)
-        key = (query, tuple(details), tuple(conditions), tuple(chosen), language)
+        key = (query, tuple(details), tuple(conditions), tuple(image_ids), limit, language)
         if key in self.cache:
             self.cache.move_to_end(key)
             return {**self.cache[key], "cache_hit": True}
+        image_ids, reranked = await self.metadata_order(query, details, image_ids, max(limit * 2, 8))
+        chosen, skipped = pick_diverse(image_ids, self.engine, limit)
         started = time.perf_counter()
         deadline = time.monotonic() + float(getattr(self.settings, "search_verify_timeout_s", 40))
         batches = [chosen[i:i + 4] for i in range(0, len(chosen), 4)]

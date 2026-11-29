@@ -42,3 +42,20 @@ def read_events(path: Path) -> dict[int, dict]:
                 "SELECT id, timestamp, endpoint, event_json FROM search_events ORDER BY id"
             )
         }
+
+
+def history_page(path: Path, owner: str, before: int | None) -> dict:
+    if not path.exists():
+        return {"events": [], "next": None}
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute(
+            """SELECT id, timestamp, endpoint, event_json FROM search_events
+               WHERE json_extract(event_json, '$.owner') = ? AND (? IS NULL OR id < ?)
+               ORDER BY id DESC LIMIT 21""", (owner, before, before)
+        ).fetchall()
+    events = []
+    for ident, timestamp, endpoint, raw in rows[:20]:
+        event = json.loads(raw)
+        event.pop("owner", None)
+        events.append(dict(event, history_id=ident, timestamp=timestamp, endpoint=endpoint))
+    return {"events": events, "next": events[-1]["history_id"] if len(rows) > 20 else None}

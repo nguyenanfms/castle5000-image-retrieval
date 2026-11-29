@@ -63,6 +63,7 @@ output/
 !/tools/start_local.py
 !/tools/package_release.py
 /runtime-data/
+/Final_Project/
 
 # Retired local models, labels and indexes; never loaded by the application.
 archive/

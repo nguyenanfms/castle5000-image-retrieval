@@ -42,6 +42,7 @@ from .schemas import (
 )
 from .search import IndexNotBuiltError, SearchEngine
 from .search_history_route import SearchHistoryRoute
+from .search_history import history_page, history_path
 from .search_plan import SearchPlanError, SearchPlanner
 from .search_verify import SearchVerifier
 from .query_parser import split_query
@@ -188,11 +189,21 @@ def _require_session(request: Request) -> LocalSession:
     if getattr(request.app.state, 'qa_local_mode', False):
         if not request.client or request.client.host not in {'127.0.0.1', '::1'}:
             raise HTTPException(403, 'Chế độ thử QA chỉ dùng trên localhost')
-        return LocalSession(
+        session = LocalSession(
             dres_session_id='', dres_user_id='local-qa',
             username='Thử QA trên máy', role='LOCAL_QA', created_at=time.time(),
         )
-    return request.app.state.gateway.require_session(_cookie(request))
+    else:
+        session = request.app.state.gateway.require_session(_cookie(request))
+    request.state.history_owner = json.dumps([getattr(session, "mode", "real"), session.username,
+                                              getattr(session, "role", None) == "LOCAL_QA"])
+    return session
+
+
+@app.get("/api/search-history")
+async def search_history(request: Request, before: int | None = None):
+    _require_session(request)
+    return await asyncio.to_thread(history_page, history_path(), request.state.history_owner, before)
 
 
 def _require_competition(request: Request) -> None:
@@ -330,7 +341,7 @@ async def verify_search(req: SearchVerifyRequest, request: Request):
     if not ids:
         raise HTTPException(400, {'code': 'unknown_id', 'message': 'ID ảnh không hợp lệ'})
     return await verifier.verify(req.query, req.detail_queries, req.conditions, ids, req.language,
-                                 limit=settings.search_verify_images)
+                                 limit=req.limit or settings.search_verify_images)
 
 
 def _frame_key(image_id: str):
@@ -580,6 +591,8 @@ if _frontend_dir.exists():
                             headers={'Cache-Control': 'no-cache'})
 
     @app.get('/search-v2', include_in_schema=False)
+    @app.get('/', include_in_schema=False)
+    @app.get('/index.html', include_in_schema=False)
     async def redirect_search_v2():
         return Response(status_code=307, headers={'Location': '/search-v2/'})
 

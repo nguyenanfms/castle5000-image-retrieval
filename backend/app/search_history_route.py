@@ -93,6 +93,7 @@ class SearchHistoryRoute(APIRoute):
             try:
                 event = _event(self.path, request, await request.json(), json.loads(response.body))
                 event["source"] = getattr(request.app.state, "search_history_source", "retrieval")
+                event["owner"] = getattr(request.state, "history_owner", None)
                 await run_in_threadpool(append_event, history_path(), started_at, self.path, event)
             except Exception as exc:
                 logger.warning("Search history write failed for %s (%s)", self.path, type(exc).__name__)

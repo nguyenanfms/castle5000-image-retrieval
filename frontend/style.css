@@ -1497,3 +1497,10 @@ li[data-state="skip"] .thinking-dot { background:transparent; border:1.5px dashe
 .qa-dup-chip { align-self:flex-start; padding:1px 7px; font-size:10px; border-radius:999px; cursor:pointer;
   color:var(--warning); background:transparent; border:1px solid var(--warning); }
 .qa-dup-chip:hover { background:var(--panel-tint); }
+
+#history-dialog { width:min(48rem,92vw); max-height:80vh; padding:1.4rem; border:1px solid #718096; border-radius:12px; background:#182332; color:#f1f5f9; }
+#history-dialog::backdrop { background:#111827aa; }
+#history-dialog header { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+#history-list details { padding:.85rem 0; border-top:1px solid #475569; }
+#history-list summary { cursor:pointer; overflow-wrap:anywhere; }
+#history-list ol { max-height:14rem; overflow:auto; }

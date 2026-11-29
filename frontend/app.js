@@ -4,7 +4,7 @@
   let activeRetrievalTurn = null;
   let qaConversationId = crypto.randomUUID();
   const $ = (id) => document.getElementById(id);
-  const searchV2 = location.pathname === "/search-v2/";
+  const searchV2 = true;
 
   const loginView = $("login-view");
   const searchView = $("search-view");
@@ -75,7 +75,6 @@
   let selectedSearchImage = null;
   if (searchV2) {
     document.body.classList.add("search-v2");
-    $("search-version-link").hidden = true;
     $("query-input").hidden = $("query-input").disabled = true;
     queryInput.hidden = queryInput.disabled = false;
     searchLanguage.hidden = false;
@@ -231,6 +230,13 @@
   }
 
   function showLoggedOut() {
+    verifyCache.clear();
+    ++verifySeq;
+    baseRows = [];
+    lastVerifyPlan = null;
+    historyDialog.close();
+    $("history-list").replaceChildren();
+    ++historyLoad;
     qaConversationId = crypto.randomUUID();
     abortLightboxQa();
     abortRetrievalQa();
@@ -321,6 +327,12 @@
 
   let showRejectedResults = false;
   function renderResults(results) {
+    if (!results.length) {
+      ++verifySeq;
+      baseRows = [];
+      lastVerifyPlan = null;
+      lastVerification = null;
+    }
     currentResults = results;
     const checked = searchV2 && results.some(row => row.conditions?.some(check => check.kind !== "present"));
     const unconfirmed = checked ? new Set(results.filter(row => row.verify?.match !== "yes" &&
@@ -400,31 +412,7 @@
     e.preventDefault();
     const query = queryInput.value.trim();
     if (!query) return;
-    if (searchV2) {
-      await runDemoSearch("plan");
-      return;
-    }
-    const searchButton = searchForm.querySelector("button");
-    searchButton.disabled = true;
-    searchForm.setAttribute("aria-busy", "true");
-    searchMeta.textContent = "Đang tìm...";
-    try {
-      const data = await api("/api/search", {
-        method: "POST",
-        body: JSON.stringify({ query, k: 50, auto_split: true }),
-      });
-      renderResults(data.results);
-      searchMeta.textContent = `${data.results.length} kết quả, ${data.took_ms}ms. ${data.notice || ""}`;
-    } catch (err) {
-      if (err.status === 401) {
-        showLoggedOut();
-        return;
-      }
-      searchMeta.textContent = `Lỗi: ${err.message}`;
-    } finally {
-      searchButton.disabled = false;
-      searchForm.removeAttribute("aria-busy");
-    }
+    await runDemoSearch("plan");
   });
 
   const conditionTypes = {
@@ -999,12 +987,57 @@
     return ["done", "Cắt vùng chủ thể ở độ phân giải gốc", chips];
   }
 
+  const historyDialog = $("history-dialog");
+  let historyLoad = 0, historyCursor = null;
+  async function loadHistory(append) {
+    const token = ++historyLoad;
+    const list = $("history-list"), more = $("more-history"), status = $("history-status");
+    more.hidden = true;
+    if (!append) list.replaceChildren();
+    status.textContent = "Đang tải…";
+    try {
+      const page = await api("/api/search-history" + (append ? "?before=" + historyCursor : ""));
+      if (token !== historyLoad) return;
+      for (const event of page.events) {
+        const details = document.createElement("details"), summary = document.createElement("summary");
+        const ids = event.ranking?.map(row => row.image_id) || event.evidence_ids || [];
+        summary.textContent = new Date(event.timestamp).toLocaleString("vi-VN") + " · " +
+          (event.original_query || event.query || "Tìm ảnh") + " · " + ids.length + " ảnh";
+        details.append(summary);
+        if (event.answer) {
+          const answer = document.createElement("p"); answer.textContent = event.answer; details.append(answer);
+        }
+        const order = document.createElement("ol");
+        for (const id of ids) {
+          const item = document.createElement("li"); item.textContent = id; order.append(item);
+        }
+        details.append(order); list.append(details);
+      }
+      historyCursor = page.next; more.hidden = !page.next;
+      status.textContent = list.children.length ? "Thứ tự ảnh do hệ thống truy xuất trả về." : "Chưa có lượt tìm kiếm cho tài khoản này.";
+    } catch (err) { if (token === historyLoad) status.textContent = err.message; }
+  }
+  $("open-history").onclick = () => { historyDialog.showModal(); loadHistory(false); };
+  $("close-history").onclick = () => historyDialog.close();
+  $("more-history").onclick = () => loadHistory(true);
+
+  const verifyLimit = $("verify-limit");
+  const verifyCache = new Map();
+  let baseRows = [];
   try {
-    if (verifyToggle && localStorage.getItem("castle_verify") === "off") verifyToggle.checked = false;
-  } catch { /* storage unavailable */ }
-  verifyToggle?.addEventListener("change", () => {
-    try { localStorage.setItem("castle_verify", verifyToggle.checked ? "on" : "off"); } catch { /* ignore */ }
-  });
+    verifyToggle.checked = localStorage.getItem("castle_verify") !== "off";
+    verifyLimit.value = localStorage.getItem("castle_verify_limit") || "4";
+  } catch { /* preferences unavailable */ }
+  function updateVerification() {
+    verifyLimit.value = Math.min(16, Math.max(1, Math.floor(Number(verifyLimit.value) || 4)));
+    try {
+      localStorage.setItem("castle_verify", verifyToggle.checked ? "on" : "off");
+      localStorage.setItem("castle_verify_limit", verifyLimit.value);
+    } catch { /* preferences unavailable */ }
+    if (lastVerifyPlan) verifyTopResults(lastVerifyPlan, baseRows);
+  }
+  verifyToggle.addEventListener("change", updateVerification);
+  verifyLimit.addEventListener("change", updateVerification);
 
   // Confirmed matches first; partial and unchecked keep their search order; rejected last.
   function orderByVerification(rows) {
@@ -1018,7 +1051,10 @@
   async function verifyTopResults(plan, results, retry = false) {
     const seq = ++verifySeq;
     lastVerifyPlan = plan;
-    if (!retry) lastVerification = null;
+    baseRows = results;
+    lastVerification = null;
+    renderResults(results);
+
     if (!searchV2 || !verifyToggle?.checked || !results.length) {
       setThinking("verify", "skip", !results.length ? "Không có ảnh để kiểm" : "Đã tắt kiểm tra bằng Gemini");
       setThinking("zoom", "skip", "");
@@ -1027,15 +1063,23 @@
     setThinking("verify", "active", retry ? "Kiểm lại các ảnh chưa kiểm…" : "Đọc các ảnh đầu, bỏ ảnh gần trùng…");
     setThinking("zoom", "todo", "");
     try {
-      const data = await api("/api/search/verify", {
-        method: "POST",
-        body: JSON.stringify({ query: plan.query, detail_queries: plan.detailQueries, conditions: plan.conditions,
-          image_ids: results.slice(0, 50).map((row) => row.id), language: "vi" }),
-      });
+      const limit = Math.min(16, Math.max(1, Number(verifyLimit.value) || 4));
+      const ids = results.slice(0, 50).map(row => row.id);
+      const key = JSON.stringify([plan, ids, limit]);
+      if (retry) verifyCache.delete(key);
+      let pending = verifyCache.get(key);
+      if (!pending) {
+        pending = api("/api/search/verify", {method: "POST", body: JSON.stringify({
+          query: plan.query, detail_queries: plan.detailQueries, conditions: plan.conditions,
+          image_ids: ids, language: "vi", limit
+        })});
+        verifyCache.set(key, pending);
+        if (verifyCache.size > 30) verifyCache.delete(verifyCache.keys().next().value);
+        pending.catch(() => { if (verifyCache.get(key) === pending) verifyCache.delete(key); });
+      }
+      const data = await pending;
       if (seq !== verifySeq) return;
-      // A retry adds verdicts for the images that failed before; earlier verdicts stay.
-      lastVerification = retry && lastVerification
-        ? { ...data, verdicts: { ...lastVerification.verdicts, ...data.verdicts } } : data;
+      lastVerification = data;
       const verdicts = lastVerification.verdicts;
       const rows = currentResults.map((row) => verdicts[row.id] ? { ...row, verify: verdicts[row.id] } : row);
       renderResults(orderByVerification(rows));
@@ -1045,11 +1089,8 @@
       const chips = [[`${counts.yes} khớp`, "ok"], [`${counts.partial} một phần`, "warn"], [`${counts.no} không khớp`, "bad"]]
         .filter(([text]) => !text.startsWith("0 "));
       if (data.skipped_near_duplicates) chips.push([`bỏ ${data.skipped_near_duplicates} ảnh gần trùng`, "muted"]);
-      // More checks only on request: each click costs one or two Gemini calls.
-      const unchecked = currentResults.filter((row) => !verdicts[row.id]);
-      const retryAction = unchecked.length ? {
-        label: data.errors?.length ? "Kiểm lại ảnh chưa kiểm" : `Kiểm thêm ${Math.min(4, unchecked.length)} ảnh`,
-        run: () => verifyTopResults(lastVerifyPlan, currentResults.filter((row) => !row.verify), true),
+      const retryAction = data.errors?.length ? {
+        label: "Quét lại", run: () => verifyTopResults(plan, baseRows, true)
       } : null;
       setThinking("verify", data.errors?.length ? "warn" : "done",
         data.errors?.length ? `Đã kiểm ${checkedCount} ảnh; một nhóm lỗi: ${data.errors[0]}`
@@ -1061,7 +1102,7 @@
       if (seq !== verifySeq) return;
       if (err.status === 401) { showLoggedOut(); return; }
       setThinking("verify", "error", `Chưa kiểm được: ${err.message} Kết quả giữ thứ tự tìm kiếm.`, {
-        action: { label: "Thử lại", run: () => verifyTopResults(lastVerifyPlan, currentResults) },
+        action: { label: "Thử lại", run: () => verifyTopResults(lastVerifyPlan, baseRows, true) },
       });
       setThinking("zoom", "skip", "");
     }
