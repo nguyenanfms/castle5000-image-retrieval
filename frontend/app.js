@@ -3591,6 +3591,8 @@
       updateKisSubmitAvailability(task);
     } catch (err) {
       if (err.status === 401) {
+        // Session gone (e.g. the server restarted): stop here; logging in starts polling again.
+        // Rescheduling kept calling showLoggedOut on the login screen and doubled the loop after login.
         showLoggedOut();
         return;
       }
@@ -3601,9 +3603,8 @@
       currentTaskType = null;
       updateQaSubmitAvailability();
       setSearchEnabled(true);
-    } finally {
-      setTimeout(pollTask, TASK_POLL_MS);
     }
+    setTimeout(pollTask, TASK_POLL_MS);
   }
 
   function setSearchEnabled(enabled) {
