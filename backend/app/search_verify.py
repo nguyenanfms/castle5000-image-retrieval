@@ -49,6 +49,17 @@ def requirements_for(details, conditions, query=None):
     return [{"id": i, "text": text} for i, text in enumerate(items, 1)]
 
 
+def same_moment(a, b, seconds=30):
+    """Two frames of one moment: same hour, at most `seconds` apart (names 'HH_second.jpg'). With one fixed kitchen
+    camera every frame's whole-image vector is alike (cosine 0.96-0.98 hours apart), so similarity alone took a
+    19:00 frame for a duplicate of a 16:00 one. Names in another form fall back to similarity alone."""
+    def key(name):
+        parts = str(name).rsplit(".", 1)[0].split("_")
+        return (int(parts[0]), int(parts[1])) if len(parts) == 2 and all(x.isdigit() for x in parts) else None
+    ka, kb = key(a), key(b)
+    return ka is None or kb is None or (ka[0] == kb[0] and abs(ka[1] - kb[1]) <= seconds)
+
+
 def pick_diverse(image_ids, engine, limit, max_cosine=0.97, scan=40):
     """First `limit` images in ranking order, skipping near-duplicates of an image already picked."""
     vectors = getattr(engine, "_global_vectors", None)
@@ -60,13 +71,38 @@ def pick_diverse(image_ids, engine, limit, max_cosine=0.97, scan=40):
             continue
         if vectors is not None and image_id in positions and any(
                 float(vectors[positions[image_id]] @ vectors[positions[other]]) > max_cosine
-                for other in chosen if other in positions):
+                and same_moment(image_id, other) for other in chosen if other in positions):
             skipped += 1
             continue
         chosen.append(image_id)
         if len(chosen) >= limit:
             break
     return chosen, skipped
+
+
+def inherit_verdicts(image_ids, verdicts, engine, max_cosine=0.97, scan=40):
+    """Frames skipped as near-duplicates of a checked frame that matched (yes/partial) take its verdict, marked
+    inherited_from. The skip saves a Gemini call, but the skipped frame then sat unlabelled below its own duplicate
+    (17_1001 at #5 under a matching 17_1024 at #11, cosine 0.978). Rejections are not inherited, so an unchecked
+    frame is never hidden; boxes are not copied, as they belong to the other frame."""
+    vectors = getattr(engine, "_global_vectors", None)
+    ids = getattr(getattr(engine, "vector_index", None), "ids", [])
+    if vectors is None or not verdicts:
+        return {}
+    positions = {image_id: i for i, image_id in enumerate(ids)}
+    sources = [x for x, v in verdicts.items() if v.get("match") in ("yes", "partial") and x in positions]
+    inherited = {}
+    for image_id in image_ids[:scan]:
+        near = [s for s in sources if same_moment(image_id, s)]
+        if image_id in verdicts or image_id not in positions or not near:
+            continue
+        similarity, source = max((float(vectors[positions[image_id]] @ vectors[positions[s]]), s) for s in near)
+        if similarity > max_cosine:
+            verdict = verdicts[source]
+            inherited[image_id] = {**{k: v for k, v in verdict.items() if k != "zoom"}, "boxes": [],
+                                   "requirements": [{**c, "box": None} for c in verdict.get("requirements", [])],
+                                   "inherited_from": source}
+    return inherited
 
 
 def box_from_gemini(item):
@@ -270,7 +306,8 @@ class SearchVerifier:
         if key in self.cache:
             self.cache.move_to_end(key)
             return {**self.cache[key], "cache_hit": True}
-        search_top = list(image_ids[:3])
+        search_order = list(image_ids)
+        search_top = search_order[:3]
         image_ids, reranked = await self.metadata_order(query, details, image_ids, max(limit * 2, 8))
         chosen, skipped = pick_diverse(image_ids, self.engine, limit)
         # The search's own top 3 are always checked: the text-only metadata pick could leave the search's #1
@@ -305,7 +342,8 @@ class SearchVerifier:
         response = {"requirements": requirements, "checked_ids": [i for i in chosen if i in verdicts],
                     "metadata_ranked": reranked,
                     "skipped_near_duplicates": skipped,
-                    "verdicts": verdicts, "unresolved_ids": missing, "errors": errors,
+                    "verdicts": {**verdicts, **inherit_verdicts(search_order, verdicts, self.engine)},
+                    "unresolved_ids": missing, "errors": errors,
                     "took_ms": int((time.perf_counter() - started) * 1000), "cache_hit": False}
         if verdicts and not errors:
             self.cache[key] = response

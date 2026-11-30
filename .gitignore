@@ -52,6 +52,7 @@ output/
 /notebooks/
 /backend/tests/*
 !/backend/tests/__init__.py
+!/backend/tests/conftest.py
 !/backend/tests/test_qa_reasoning_sync.py
 !/backend/tests/test_gemini_key_fallback.py
 !/backend/tests/test_llm_local_models.py

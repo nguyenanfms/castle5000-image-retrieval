@@ -383,8 +383,10 @@
       if (searchV2 && r.verify) {
         const verdict = document.createElement("span");
         verdict.className = `verify-badge verify-${r.verify.match}`;
-        verdict.textContent = VERIFY_LABEL[r.verify.match];
-        verdict.title = r.verify.reason || "";
+        verdict.textContent = (r.verify.inherited_from ? "≈ " : "") + VERIFY_LABEL[r.verify.match];
+        verdict.title = r.verify.inherited_from
+          ? `Không kiểm riêng: gần như trùng khung với ${r.verify.inherited_from}, nên lấy kết quả của ảnh đó.`
+          : r.verify.reason || "";
         tile.dataset.verify = r.verify.match;
         tile.appendChild(verdict);
         // Frames Gemini rejected are folded away so they do not crowd the grid.
@@ -1336,11 +1338,14 @@
       renderResults(orderByVerification(rows));
       refreshImageReview();
       const counts = { yes: 0, partial: 0, no: 0 };
-      Object.values(verdicts).forEach((v) => { counts[v.match] += 1; });
-      const checkedCount = Object.keys(verdicts).length;
+      const checked = Object.values(verdicts).filter((v) => !v.inherited_from);  // inherited: near-duplicates, not checked
+      checked.forEach((v) => { counts[v.match] += 1; });
+      const checkedCount = checked.length;
+      const inheritedCount = Object.keys(verdicts).length - checkedCount;
       const chips = [[`${counts.yes} khớp`, "ok"], [`${counts.partial} một phần`, "warn"], [`${counts.no} không khớp`, "bad"]]
         .filter(([text]) => !text.startsWith("0 "));
       if (data.skipped_near_duplicates) chips.push([`bỏ ${data.skipped_near_duplicates} ảnh gần trùng`, "muted"]);
+      if (inheritedCount) chips.push([`${inheritedCount} ảnh ≈ theo ảnh gần trùng`, "muted"]);
       const retryAction = data.errors?.length ? {
         label: "Quét lại", run: () => verifyTopResults(plan, baseRows, true)
       } : null;
@@ -1369,7 +1374,7 @@
     if (!result) return;
     const state = $("image-review-state");
     const missing = lastVerification?.unresolved_ids?.includes(result.id);
-    state.textContent = verdict ? VERIFY_LABEL[verdict.match] : !verifyToggle.checked ? "Đã tắt" :
+    state.textContent = verdict ? (verdict.inherited_from ? "≈ " : "") + VERIFY_LABEL[verdict.match] : !verifyToggle.checked ? "Đã tắt" :
       missing || verificationState === "failed" ? "Chưa có kết luận" :
       verificationState === "pending" ? "Đang kiểm tra" : "Chưa quét";
     state.className = "verify-badge verify-" + (verdict?.match || "unknown");
@@ -1378,6 +1383,13 @@
         !verifyToggle.checked ? "Bật lọc LLM để kiểm chứng các ảnh đầu." :
         verificationState === "pending" ? "Đang chờ kết quả của lượt quét." : "Ảnh này nằm ngoài danh sách được quét.";
       return;
+    }
+    if (verdict.inherited_from) {
+      const note = document.createElement("p");
+      note.className = "verify-zoom";
+      note.textContent = `Ảnh này không được kiểm riêng: gần như trùng khung với ${verdict.inherited_from}, `
+        + "nên dùng kết quả của ảnh đó. Mở ảnh đó để xem khung bằng chứng.";
+      panel.append(note);
     }
     if (verdict.reason) {
       const reason = document.createElement("p");

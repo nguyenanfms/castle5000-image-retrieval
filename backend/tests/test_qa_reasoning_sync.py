@@ -1215,3 +1215,35 @@ def test_one_scene_describe_answers_from_the_first_confirmed_frame_in_search_ord
     versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
     response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
     assert seen['ids'] == ['00.jpg'] and response.short_answer == 'nâu'
+
+
+def test_near_duplicates_inherit_a_match_but_not_a_rejection():
+    import numpy as np
+    from app.search_verify import inherit_verdicts
+    ids = ['17_1001.jpg', '17_1024.jpg', '13_324.jpg', '13_330.jpg', '09_1.jpg']
+    v = {'17_1001.jpg': [1.0, 0.0], '17_1024.jpg': [0.99, 0.141], '13_324.jpg': [0.0, 1.0],
+         '13_330.jpg': [0.1, 0.995], '09_1.jpg': [0.7, 0.714]}
+    engine = SimpleNamespace(_global_vectors=np.array([v[x] for x in ids], dtype='float32'),
+                             vector_index=SimpleNamespace(ids=ids))
+    verdicts = {'17_1024.jpg': {'match': 'yes', 'reason': 'r', 'zoom': {'status': 'met'}, 'boxes': [{'box': [0, 0, 1, 1]}],
+                                'requirements': [{'id': 1, 'status': 'met', 'box': [.1, .1, .2, .2]}]},
+                '13_324.jpg': {'match': 'no', 'requirements': []}}
+    out = inherit_verdicts(['17_1001.jpg', '13_330.jpg', '09_1.jpg'], verdicts, engine)
+    assert set(out) == {'17_1001.jpg'}                       # 13_330 is near a rejection, 09_1 is not near anything
+    got = out['17_1001.jpg']
+    assert got['match'] == 'yes' and got['inherited_from'] == '17_1024.jpg'
+    assert got['boxes'] == [] and got['requirements'][0]['box'] is None and 'zoom' not in got
+
+
+def test_near_duplicate_means_the_same_moment_not_just_a_similar_frame():
+    import numpy as np
+    from app.search_verify import inherit_verdicts, pick_diverse, same_moment
+    assert same_moment('17_1001.jpg', '17_1024.jpg') and not same_moment('16_2928.jpg', '19_1122.jpg')
+    assert not same_moment('17_100.jpg', '17_200.jpg') and same_moment('photo-a.jpg', 'photo-b.jpg')
+    ids = ['16_2928.jpg', '19_1122.jpg', '16_2940.jpg']
+    vectors = np.array([[1.0, 0.0], [0.995, 0.0999], [0.999, 0.0447]], dtype='float32')  # all cosine > 0.97
+    engine = SimpleNamespace(_global_vectors=vectors, vector_index=SimpleNamespace(ids=ids), has_id=lambda x: x in ids)
+    chosen, skipped = pick_diverse(ids, engine, 3)
+    assert chosen == ['16_2928.jpg', '19_1122.jpg'] and skipped == 1    # only the frame 12 s later is a duplicate
+    out = inherit_verdicts(ids, {'16_2928.jpg': {'match': 'yes', 'requirements': []}}, engine)
+    assert set(out) == {'16_2940.jpg'}                                  # 19:00 is another moment: no inheritance
