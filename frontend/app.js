@@ -2316,7 +2316,8 @@
     if (mergedInto.size) facts.push(`gộp ${mergedInto.size} trùng`);
     if (suspects.size) facts.push(`${pairs.length - mergedInto.size} cặp nghi trùng`);
     if (unboxed) facts.push(`${unboxed} chưa có khung`);
-    title.textContent = boxed.length ? `Xem đối tượng · ${facts.join(" · ")}` : "Xem đối tượng · chưa có đối tượng nào được khoanh vùng";
+    if (!boxed.length) return null;  // an empty "no object boxed" bar looked clickable and showed nothing
+    title.textContent = `Xem đối tượng · ${facts.join(" · ")}`;
     panel.appendChild(title);
     const grid = document.createElement("div");
     grid.className = "qa-objects-grid";
@@ -3011,7 +3012,8 @@
     if (resp.status === "answered" || answerEvidence.length) {
       const objects = createObjectsPanel(resp);
       const sources = turn.footer.querySelector(".qa-answer-sources");
-      if (sources) sources.after(objects);
+      if (!objects) { /* nothing was boxed (e.g. a colour question): no empty panel */ }
+      else if (sources) sources.after(objects);
       else turn.footer.prepend(objects);
     }
     if (!resp.distinct_estimate && Array.isArray(resp.identity_match_candidates) && resp.identity_match_candidates.length) {
