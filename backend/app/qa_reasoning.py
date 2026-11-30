@@ -260,6 +260,17 @@ def scene_description(question: str) -> str | None:
     return text[:1].upper() + text[1:] if text else None
 
 
+YES_NO = re.compile(r'(?:\b(?:không|chưa|hay\s+không|phải\s+không|đúng\s+không)\s*\??\s*$)'
+                    r'|(?:^\s*(?:is|are|was|were|does|do|did|can|has|have)\b.*\?\s*$)', re.I)
+HOW_MANY = re.compile(r'\b(?:bao\s+nhiêu|mấy|how\s+many|how\s+much|number\s+of)\b', re.I)
+
+
+def yes_no_question(question: str) -> bool:
+    """'Lúc đó có người nào khác trong bếp không?' / 'Is anyone else in the kitchen?': answered yes or no, not counted."""
+    last = re.split(r'(?<=[.!?])\s+', question.strip())[-1]
+    return bool(YES_NO.search(last)) and not HOW_MANY.search(last)
+
+
 def scene_scoped_count(plan: Plan, request) -> Plan:
     """'[a described moment], how many people (in total)?' counts the frame showing that moment.
 
@@ -1692,7 +1703,8 @@ class ReasoningQA:
                     'the description goes into queries, known_conditions and conditions, and subject is only '
                     'what is asked. "How many people (in total)" there means every person visible in that '
                     'frame (count_visible, subject=person), never the session total and never only the '
-                    'described person. Only event frequency is count_events; '
+                    'described person. A yes/no question ("... không?", "Is there ...?") is describe, answered '
+                    'yes or no, never count_visible. Only event frequency is count_events; '
                     'before/after/duration is temporal_relation. A visible object count is scene or '
                     'per_image. If the question asks for the total number of distinct people '
                     'without identifying a specific image, use count_distinct_people with corpus scope, '
@@ -1728,6 +1740,8 @@ class ReasoningQA:
                 plan = await plan_store.remember(interpretation_key, plan)
             original_plan = plan.model_dump()
             plan = scene_scoped_count(apply_distinct_scope(plan, req), req)
+            if yes_no_question(req.question) and plan.operation == 'count_visible':
+                plan.operation = 'describe'  # a yes/no question is answered yes or no, never with a bare count
             is_distinct = plan.operation in {'count_distinct_people', 'count_distinct_objects'}
             plan.sub_queries = list(dict.fromkeys(q.strip() for q in plan.sub_queries if q.strip()))
             if (explicit_single_image_question(req.question, req.image_id)

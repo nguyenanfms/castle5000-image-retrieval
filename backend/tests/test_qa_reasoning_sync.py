@@ -1166,3 +1166,13 @@ def test_query_vector_blends_the_typed_words():
     assert np.allclose(asyncio.run(engine.query_vector('english plan', 'câu gốc', 0.0)), [[1.0, 0.0]])
     assert np.allclose(asyncio.run(engine.query_vector('english plan', '', 0.5)), [[1.0, 0.0]])
 
+
+
+def test_yes_no_questions_are_not_counted():
+    from app.qa_reasoning import yes_no_question
+    yes_no = ['Trong ảnh có một người đàn ông đang nấu ăn. Lúc đó có người nào khác trong bếp không?',
+              'Is anyone else in the kitchen?', 'Người đó có đeo kính không', 'Họ đã rửa bát chưa?']
+    counts = ['Trong ảnh có một người đàn ông. Có bao nhiêu người không đội mũ?', 'Có mấy người trong bếp?',
+              'How many people are there?', 'Người phụ nữ mặc quần màu gì?', 'Is there a list? How many items?']
+    assert all(yes_no_question(q) for q in yes_no)
+    assert not any(yes_no_question(q) for q in counts)
