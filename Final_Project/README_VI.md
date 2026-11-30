@@ -1,256 +1,145 @@
-# Castle Local — DS314
+# Castle Local cho đồ án DS314
 
-Bản 0.1, chuẩn bị cho thi thử 23/11/2026. Đây là hệ thống local do nhóm có thể tiếp tục phát triển, dùng OpenCLIP pretrained; không phải mô hình được huấn luyện riêng. Tham khảo cách tổ chức bài toán và DRES của thầy, code ứng dụng trong gói này được viết mới.
+[Mở Castle Local bản chính](http://127.0.0.1:8006/)
 
-**Cập nhật 25/11/2026.** Castle Local hỗ trợ nộp **KIS** và **QA**. Cả hai có chế độ gửi sau khi xác nhận và chế độ tự nộp theo bằng chứng. Xem mục 5 để luyện trên máy hoặc kết nối DRES.
+| Khâu | Cấu hình chính |
+|---|---|
+| Tìm ảnh KIS và QA | **SigLIP 2 + BM25** local. Chọn **CLIP + BM25** ở thanh bên khi cần. |
+| Kiểm một ảnh đã chọn | **Qwen3-VL 4B qua Ollama**. |
+| QA cần hai ảnh | Chọn ảnh A và B rồi dùng **Đối chiếu A/B**. |
+| Nộp bài | Người thi xác nhận gửi ID ảnh KIS hoặc đáp án chữ QA. |
+| Ghi kết quả tìm kiếm | Lưu truy vấn, mã task và thứ hạng vào `artifacts/search_logs/`. |
 
-## 1. Đặt code đúng chỗ
+[Đối chứng và lý do chọn cấu hình chính](EXPERIMENTS_VI.md#chọn-cấu-hình-chính-sau-đối-chứng) · [Đối chứng PE-Core offline](EXPERIMENTS_VI.md#pe-core-offline-trên-castle5000) · [Kiến trúc, cài đặt và số liệu thực nghiệm](EXPERIMENTS_VI.md) · [Tiến độ](notes/PROGRESS.md)
 
-Mở PowerShell trong `Final_Project/` của nhánh `ph`. Đặt bộ ảnh Castle5000 đã được cấp vào `data/`, giữ nguyên ba thư mục Batch và tên ảnh. File `config.json` và các thư mục `castle`, `web`, `scripts` nằm ngang hàng với `data`. Có thể trỏ `data_dir` trong `config.json` tới thư mục ảnh hiện có để dùng chung dữ liệu trên máy.
+## Khởi động local
 
-```
-Final_Project/
-  config.json
-  requirements.txt
-  castle/
-  web/
-  scripts/
-  tests/
-  data/
-    Batch1/ ... anh ...
-    Batch2/ ... anh ...
-    Batch3/ ... anh ...
-```
-
-Gói không chứa và không sửa ảnh gốc. Chỉ đọc ảnh trong data; ghi index, thumbnail, lịch sử vào artifacts; model cache vào .cache của dự án (trên ổ D nếu dự án ở D).
-
-## 2. Cài bằng venv ml-gpu có sẵn
-
-Mở PowerShell trong VS Code:
+Trên máy đã có chỉ mục, chạy các lệnh dưới rồi giữ cửa sổ PowerShell mở.
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\setup.ps1
+cd D:\UIT\DS314\Final_Project
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 ```
 
-Script tìm `D:\UIT\.venvs\ml-gpu\Scripts\python.exe`, sau đó `D:\UIT\ml-gpu\Scripts\python.exe`. Nếu venv nằm nơi khác, truyền đường dẫn thật:
+Lệnh mặc định mở **`http://127.0.0.1:8006/`**. Nếu bản chính đang chạy, mở lại địa chỉ này. Để mở phiên thử riêng, truyền một cổng trống bằng `-Port`. Giữ tab cùng cổng sau khi đăng nhập DRES vì mỗi tiến trình giữ phiên riêng. `/api/status` hiển thị `model`, `default_search_mode`, `frame_review.ollama` và `search_log` của bản đang chạy.
+
+### SigLIP 2 trên ổ D
+
+Đường dẫn `siglip2_dir` trong `config.json` trỏ tới `.runtime/siglip2-eval`. Thư mục chứa `ids.json`, `index.faiss`, `siglip2-so400m-384-text.safetensors`, `gemma_tokenizer.model` và `text_parity.json`. `start.ps1` thêm thư mục này vào `PYTHONPATH` để dùng FAISS và SentencePiece đã chuẩn bị trên máy. Khi chỉ có backend mặc định, Castle Local vẫn mở được bằng CLIP và hiện lỗi cấu hình SigLIP 2 dưới bộ chọn phương pháp.
+
+Text tower SigLIP 2 chạy trên **CPU**, đọc checkpoint bằng ánh xạ chỉ đọc trên ổ D. Trên 88 lượt thử, p50/p95 sau nạp là **1,10/1,48 giây**. Lần đầu đọc từ trạng thái nguội mất khoảng **44 giây**, gồm kiểm tra vector tham chiếu. Hãy tìm thử một câu trước giờ thi để nạp model. Khi cần quay về phương pháp cũ, chọn **CLIP + BM25** trong mục **Phương pháp tìm ảnh**. Lượt chuyển có thể mất thêm thời gian đọc checkpoint cho câu chưa có trong cache. [Đối chứng hai encoder](EXPERIMENTS_VI.md#replay-lưới-kis-qua-bốn-mức-gợi-ý)
+
+### Ollama trên ổ D
+
+Máy này đặt chương trình tại `D:\Ollama\App` và model tại `D:\OllamaModels`. Đường dẫn Ollama cũ trên C là junction sang D để giữ lệnh `ollama` và shortcut Windows hoạt động. `start.ps1` sẽ thử khởi động Ollama trên `127.0.0.1:11434` và nạp Qwen trong nền. Có thể dùng `.\scripts\warm_review.ps1` trước khi luyện nếu model đã rời GPU. Trong lúc nạp Qwen, **Tìm ảnh** vẫn dùng được. Máy này bật Flash Attention, dùng KV cache `q8_0` và giới hạn cache prompt ở 256 MiB.
+
+Trên máy Windows khác, có thể chạy `OllamaSetup.exe /DIR="D:\Ollama\App"`. Đặt `OLLAMA_MODELS` trong biến môi trường tài khoản thành kho trên ổ D, mở lại Ollama, rồi chạy `ollama pull qwen3-vl:4b-instruct`. Dùng `ollama list` để kiểm model đã tải và `ollama ps` để kiểm mức dùng GPU sau lần đọc ảnh đầu. [Cài và đổi thư mục Ollama trên Windows](https://docs.ollama.com/windows)
+
+<a id="thử-gemini-4-hydrogen-trên-cổng-8001"></a>
+<a id="thử-gemini-trên-cổng-8001"></a>
+<a id="khởi-động-với-khóa-gemini"></a>
+
+### Bật Gemini theo yêu cầu khi cần
+
+Mặc định chỉ có nút Qwen local. Để hiện thêm nút Gemini có phí, nhập khóa ẩn và khởi động như dưới. Mỗi lần bạn xác nhận nút Gemini, app gửi riêng ảnh đang mở với đề và thực hiện một request Hydrogen `LOW`.
 
 ```powershell
-.\scripts\setup.ps1 -Python "D:\UIT\DUONG_DAN_THAT\ml-gpu\Scripts\python.exe"
-```
-
-Script lưu pip freeze trước khi cài ở `.runtime/environment_before.txt`, dùng constraints giữ nguyên các bản torch/torchvision/torchaudio/numpy đã có. Không dùng `--upgrade`, không tự cài lại CUDA/driver, không tạo venv mới. Nếu resolver báo xung đột thì dừng và gửi nguyên lỗi; không tự hạ torch. Lưu ý: cài thêm open_clip vẫn có thể bổ sung/thay phiên bản các dependency khác; nếu venv đang dùng cho công việc quan trọng, cân nhắc venv riêng sau buổi thi thử.
-
-Constraints cũng giữ Pillow hiện có; requirements cho phép Pillow 13 đã kiểm chứng trên máy này. Doctor trả mã lỗi nếu dependency/import/data/mapping không hợp lệ và setup dừng theo mã đó; CPU fallback vẫn được cho phép.
-
-`doctor` hiển thị Python thật, import torch/vision/open_clip, CUDA, GPU, số ảnh mỗi Batch, số mã DRES trùng/chưa nhận dạng. CUDA False vẫn cho chạy CPU. Chỉ kết luận máy chạy GPU sau khi doctor in CUDA True.
-
-## 3. Tạo chỉ mục
-
-```powershell
-.\scripts\build_index.ps1
-```
-
-Lần đầu cần internet để tải checkpoint ViT-B-32 / laion2b_s34b_b79k. Tải xong, dữ liệu và model nằm trên máy, truy vấn không gọi dịch vụ AI trả phí. Máy chủ DRES vẫn cần internet khi thi.
-
-RTX 3050 Laptop 6 GB: bắt đầu batch 16, không mở thêm model lớn cùng lúc. Nếu OOM, script giảm batch và thử lại; nếu batch 1 vẫn không đủ, dừng ứng dụng GPU khác hoặc dùng CPU:
-
-```powershell
-.\scripts\build_index.ps1 -BatchSize 8
-.\scripts\build_index.ps1 -Device cpu -BatchSize 4
-```
-
-Embedding từng ảnh được cache; ngắt build có thể chạy lại. Index cũ chỉ được thay sau khi thế hệ index mới hoàn tất. Ảnh hỏng được ghi trong `artifacts/build_report.json`; số ảnh lập index có thể thấp hơn số file, cần xem báo cáo. Hai ảnh bảng màu mẫu được loại theo SHA-256 chính xác. Các bảng màu khác không được đảm bảo tự nhận diện: thêm filename hoặc relative path vào `data/exclude.txt`, mỗi dòng một ảnh, rồi build lại. Không xóa ảnh gốc.
-
-Máy local ngày 20/11/2026 có 5000 ảnh đọc được, 12 file trùng hai hash đã biết và 17 bảng màu khác đã xem trực tiếp. Bản index cuối có **4971 ảnh**, 0 lỗi. Danh sách 17 path cụ thể nằm trong `data/exclude.txt`; bản sao ở `evaluation/calibration_exclusions.txt` để khôi phục khi chuyển máy. Không loại theo khoảng frame và không khẳng định đã nhận diện mọi bảng màu khác.
-
-Trước build đầu tiên có thể chạy kiểm tra nhỏ bằng CLIP thật:
-
-```powershell
-& "D:\UIT\.venvs\ml-gpu\Scripts\python.exe" scripts\smoke_clip.py
-```
-
-Nếu đổi model, pretrained hoặc item_prefix trong config.json, chạy build lại rồi khởi động lại server. Đổi model sẽ tạo cache riêng, không trộn embedding các model.
-
-## 4. Mở ứng dụng
-
-```powershell
-.\scripts\start.ps1
-```
-
-Mở **http://127.0.0.1:8000** bằng Chrome/Edge. Chạy một server/worker; chỉ lắng nghe localhost. Dừng bằng Ctrl+C. Nếu cổng bận: `.\scripts\start.ps1 -Port 8001`.
-
-**Thử nhanh với index hiện có.** Chọn giờ **08:00** và tìm `a man in a gray sweater adjusting the head camera of a man in black`. Trong lần kiểm tra 22/11, `08_269.jpg` đứng hạng 3 với bộ lọc này. Mở ảnh, so sánh các frame lân cận và kiểm tra mã `day1_Kitchen_08_269`. Dùng chế độ luyện local ở mục 5 để thử nộp ảnh.
-
-- Chưa kết nối DRES vẫn tìm được ảnh.
-- Viết mô tả **tiếng Anh ngắn**: hành động, vật thể, quần áo, vị trí. Bản này chưa dịch tự động. CLIP có giới hạn token; mô tả dài bị cắt.
-- Lọc theo Batch hoặc phần giờ của tên file; giờ này không được suy diễn thành timestamp chính xác.
-- Bấm ảnh để xem lớn, các frame lân cận và tên DRES. Các frame liền nhau chỉ là các ảnh đang có trong tập, không khẳng định liên tiếp theo từng giây.
-- “Tìm ảnh tương tự” dùng vector của ảnh đang chọn để tìm lại.
-- Điểm cosine không phải xác suất trả lời đúng. Cần nhìn ảnh trước khi nộp.
-- Lần tìm chữ đầu tiên nạp model nên có thể chậm. Thử trước giờ thi.
-
-### So CLIP và CLIP + BM25 trên web
-
-Chọn **Phương pháp tìm ảnh** ở thanh bên. Khi metadata đã nạp, web mở ở **CLIP + BM25**. Gõ cùng một câu tiếng Anh và đổi sang **CLIP** để xem lại thứ hạng. Lựa chọn này cũng áp dụng khi bấm **Xử lý gợi ý**.
-
-`partner_repo_dir` trỏ tới thư mục cha chứa `backend/app/metadata_search.py`. `image_metadata_dir` mặc định trỏ tới `runtime-data/image-metadata` ở gốc repo. Nếu đã có metadata mô tả từ bản local trước đó, có thể trỏ `image_metadata_dir` tới thư mục chứa `manifest.json` và `metadata.jsonl` của bản đó. Với clone mới, metadata nằm trong `runtime/castle5000-siglip2.zip`. Có thể tải và giải nén runtime theo [README gốc](../README.md#2-clone-dự-án) rồi dùng `python tools/start_local.py --prepare` từ gốc repo. Castle Local dùng metadata đó với trọng số `metadata_weight=0.5` và tạo chỉ mục CLIP riêng theo mục 3. Nếu thiếu metadata, web dùng CLIP. Sau khi chỉnh cấu hình, khởi động lại server.
-
-## 5. Luyện local và nộp KIS, QA qua DRES
-
-Theo `DRES_HuongDan_Castle5000_QA.pdf`, mục 3–10, DRES Viewer hiển thị đề, đồng hồ và bảng điểm. Bài nộp đi qua API DRES.
-
-| Task | Nhận biết | Mỗi lần nộp | Cách chấm |
-|---|---|---|---|
-| **KIS** | Tên bắt đầu bằng `KIS`, `taskType` là `LSC Known-Item Search` | Mã của **một** ảnh đúng, gồm `mediaItemName` và `mediaItemCollectionName` | DRES chấm tự động |
-| **QA** | Tên bắt đầu bằng `QA`, `taskType` là `LSC Question & Answer Text` | **Một** câu trả lời trong trường `text` | Trọng tài chấm. DRES thường trả `202 INDETERMINATE` khi nhận bài |
-
-### Luyện KIS và QA trên máy
-
-Chọn **Luyện local → Kết nối luyện local**. Trong danh sách buổi thi, chọn bài luyện tương ứng:
-
-- **KIS · Luyện tìm ảnh và nộp thử** (`local-practice`). Mở một ảnh, bấm **Nộp thử local** và xác nhận.
-- **QA · Luyện nộp đáp án chữ** (`local-practice-qa`). Tìm và xem ảnh liên quan, rồi nhập **Đáp án QA** ở thanh bên. Bấm **Nộp thử QA** và xác nhận.
-
-`MOCK_ACCEPTED` xác nhận thao tác trên máy và xuất hiện trong **Lịch sử nộp trong phiên**. Mock không chấm đúng/sai và không gửi DRES thật.
-
-### Tự nộp KIS và QA
-
-1. Chuẩn bị model mặc định `qwen3-vl:2b` bằng `ollama pull qwen3-vl:2b` và để Ollama phục vụ tại `127.0.0.1:11434`. Web local kết nối Ollama từ backend. Có thể đặt `CASTLE_OLLAMA_MODEL` trước khi chạy server nếu dùng model thị giác khác.
-2. Chọn đúng bài luyện local và bấm **Bật tự nộp**. Dán đề đang hiện vào ô **Đề và các gợi ý đã hiện** rồi bấm **Xử lý gợi ý**. Khi có mức mới, thêm dòng vào cùng ô và xử lý lại. Nếu Viewer đã chuyển task, bấm **Cập nhật task** trước khi dán đề mới.
-3. App tạo câu tìm tiếng Anh, tìm ứng viên bằng CLIP và đánh số tối đa tám ảnh để model đối chiếu. Với KIS, app mô tả lại riêng ảnh được chọn rồi kiểm tra mô tả có hỗ trợ chi tiết trong đề. Khi đủ bằng chứng, app tự gửi mã ảnh KIS hoặc câu trả lời QA. Xem **Lịch sử nộp** và **Xem ảnh bằng chứng** để kiểm tra.
-4. Nếu app báo thiếu bằng chứng, thêm gợi ý mới. Mỗi task có tối đa một lần tự nộp trong phiên local. **Tắt tự nộp** để chuyển sang thao tác xác nhận bằng tay.
-
-Chế độ DRES thật yêu cầu bật tự nộp riêng cho evaluation. Hãy dùng chế độ luyện để đo chất lượng và thời gian trước. Với QA cần tổng hợp nhiều thời điểm hoặc toàn bộ kho, luồng đọc một ảnh sẽ yêu cầu thêm bằng chứng. Nếu dùng Gemini theo thể lệ cho phép, đặt `CASTLE_AUTO_PROVIDER=gemini`, `CASTLE_GEMINI_MODEL` và `GEMINI_API_KEY` trong môi trường của tiến trình server rồi mở lại app. Ở chế độ đó, câu hỏi và các ảnh ứng viên được gửi tới Gemini.
-
-Câu QA luyện nhanh là **Các chụp đèn treo phía trên đảo bếp có màu gì?** Lần xử lý đầu có thể lâu do nạp cả CLIP và model thị giác. Hãy chạy một lượt luyện trước khi tính thời gian các gợi ý.
-
-### Thử Gemini 4 Hydrogen trên cổng 8001
-
-Mở một cửa sổ PowerShell trong `Final_Project/`. Nhập khóa Gemini API khi được nhắc. Khóa được dùng trong môi trường tiến trình server.
-
-```powershell
-$env:CASTLE_AUTO_PROVIDER = 'gemini'
-$env:CASTLE_GEMINI_MODEL = 'gemini-4-hydrogen'
 $env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Gemini API key' -AsSecureString)).Password
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Port 8001
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Port 8007 -EnablePaidReview
 ```
 
-Mở `http://127.0.0.1:8001` trong cửa sổ ẩn danh để thử với phiên luyện riêng. Chọn **Luyện local**, chọn KIS hoặc QA rồi bấm **Bật tự nộp → Xử lý gợi ý**. Hydrogen tạo truy vấn tiếng Anh trước khi CLIP + BM25 tìm ảnh local. Sau khi tìm, Hydrogen đọc các ảnh ứng viên để kiểm chứng KIS hoặc trả lời QA. Adapter dùng mức suy luận **High**. [Tài liệu Gemini 4 Hydrogen](https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen) · [Hướng dẫn chuyển model](https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-hydrogen)
+<a id="2-cài-bằng-venv-ml-gpu-có-sẵn"></a>
 
-### Chuẩn bị cho buổi thi
+### Khi chuyển sang máy mới
 
-1. Đăng nhập [DRES](https://dres.2hbread.com) bằng tài khoản BTC cấp. Trên trang **Evaluations**, xác nhận đúng buổi thi, ghi **Run ID** (Evaluation ID) và kiểm tra trạng thái `ACTIVE`.
-2. Mở **Viewer** bằng biểu tượng con mắt. Đọc câu hỏi, kiểm tra loại task đang chạy và theo dõi thời gian ở đó. Thống nhất một người nộp bài cho nhóm.
-3. Nếu dùng API thủ công, lấy `SessionId` trong [Profile](https://dres.2hbread.com/user) hoặc lấy trường `sessionId` từ phản hồi `POST /api/v2/login`. Giữ thông tin đăng nhập và Session ID riêng, không ghi vào repo hoặc chia sẻ ảnh chụp có chứa chúng. Khi tích hợp vào app, có thể gọi `GET /api/v2/client/evaluation/currentTask/<EVALUATION_ID>?session=<SESSION_ID>` để đọc `taskType`.
-4. Kiểm tra luồng nộp trong buổi luyện do BTC mở. Theo PDF, nếu kiểm tra kết nối khi chưa có task và nhận `400` kèm `wrong state`, yêu cầu đã đến DRES nhưng chưa có task nhận bài. Bài sai trong task đang tính điểm bị trừ điểm.
+Trong bản clone nhánh `ph`, mở thư mục `Final_Project/`. `partner_repo_dir` trỏ tới thư mục cha chứa `backend/app`. Với bản đặt riêng, trỏ cấu hình này tới thư mục repo partner.
 
-Castle Local lấy task khi chọn buổi thi. Khi Viewer chuyển câu, bấm **Cập nhật task** để hiện đúng ô nộp bài. App kiểm tra lại task ngay trước khi gửi, và yêu cầu xem lại câu hỏi nếu task đã đổi.
+1. Đặt `data/Batch1`, `data/Batch2`, `data/Batch3` cạnh `config.json`, giữ tên và thư mục ảnh. Chép `evaluation/calibration_exclusions.txt` thành `data/exclude.txt` để dùng danh sách loại ảnh đã rà.
+2. Chạy `.\scripts\setup.ps1` bằng venv `ml-gpu`, rồi chạy `.\scripts\build_index.ps1`. Chỉ mục đã xác minh có **4.971 ảnh**.
+3. Đặt bộ asset SigLIP 2 đã xác minh vào `.runtime/siglip2-eval`, gồm năm file nêu ở phần trên và dependency FAISS, SentencePiece trong venv hoặc thư mục đó. Đặt thư mục metadata `image-metadata` từ bản SigLIP 2 của partner ở đường dẫn `image_metadata_dir`. Bản clone chứa mã chạy và cấu hình. Ảnh, metadata, chỉ mục, model và cache cần được chuẩn bị trên máy chạy.
+4. Chuẩn bị Qwen theo mục Ollama trên ổ D. Sau khi mở 8006, kiểm `default_search_mode=siglip2_hybrid` ở `/api/status`, tìm thử một ảnh và kiểm ảnh bằng Qwen.
+
+[Cài venv](EXPERIMENTS_VI.md#2-cài-bằng-venv-ml-gpu-có-sẵn) · [Tạo và kiểm tra chỉ mục](EXPERIMENTS_VI.md#3-tạo-chỉ-mục)
+
+<a id="5-luyện-local-và-nộp-kis-qa-qua-dres"></a>
+<a id="tự-nộp-kis-và-qa"></a>
+
+## Khi đề được chiếu trên màn hình lớp
+
+1. Mở Castle Local, chọn **DRES thật**, đăng nhập bằng tài khoản BTC cấp và chọn đúng buổi thi đang `ACTIVE`. Khi chuyển câu, bấm **Cập nhật task** và xem loại KIS hoặc QA.
+2. Đọc phần đề đã chiếu. Nhập một cụm tiếng Anh ngắn vào **Tìm ảnh**, ưu tiên hành động, vật thể, màu và vị trí. Khi có gợi ý mới, cập nhật mô tả và tìm lại. Lặp lại ở bốn hoặc năm mức theo nhịp chiếu.
+3. Mở ứng viên, xem ảnh lớn và các frame lân cận. Khi cần model hỗ trợ, mở **Kiểm ảnh theo yêu cầu**, nhập đề KIS hoặc câu hỏi QA và bấm **Kiểm ảnh bằng Qwen local**.
+4. Khi chốt, bấm nút nộp theo loại task, xác nhận và đọc **Lịch sử nộp trong phiên** trước khi thao tác tiếp.
 
 ### Nộp KIS từ Castle Local
 
-Ngắt kết nối luyện local nếu đang dùng, chuyển sang **DRES thật**, nhập tài khoản BTC cấp và chọn đúng buổi thi. Khi Viewer hiện task **KIS**, mở ảnh đã kiểm tra, xem **Mã nộp DRES**, bấm **Nộp ảnh lên DRES thật** và xác nhận.
-
-Ví dụ `08_269.jpg` có mã `day1_Kitchen_08_269`. Collection là `castle5000`. Một sự kiện có thể có nhiều ảnh được chấp nhận, nhóm chỉ cần nộp một ảnh đúng. Nếu có metadata chứa `imageID` chính thức, dùng đúng giá trị đó. Castle Local chặn mã ảnh trùng hoặc chưa nhận dạng.
+Chọn ảnh từ danh sách. So người, hành động, vật, màu và vị trí với các gợi ý. Kiểm tra **Mã nộp DRES**, bấm **Nộp ảnh lên DRES thật** rồi xác nhận. Mỗi bài KIS gửi mã một ảnh trong collection `castle5000`, ví dụ `08_269.jpg` có mã `day1_Kitchen_08_269`.
 
 ### Nộp QA từ Castle Local
 
-Khi Viewer hiện task **QA**, tìm và xem ảnh làm bằng chứng. Đóng khung xem ảnh, nhập đáp án ngắn vào ô **Đáp án QA** ở thanh bên, bấm **Nộp đáp án lên DRES thật** và xác nhận. Dùng ngôn ngữ của câu hỏi, trừ khi BTC quy định khác. Ví dụ nhập `3` khi hỏi số lượng hoặc `red` khi hỏi màu bằng tiếng Anh. App cắt khoảng trắng ở hai đầu và gửi duy nhất trường `text`. Nếu ô QA chưa hiện, bấm **Cập nhật task**.
+Khi model đưa ra đáp án, xem câu trả lời và bằng chứng rồi bấm **Điền đáp án QA** nếu muốn dùng gợi ý. Bạn có thể nhập trực tiếp hoặc sửa đáp án trước khi bấm **Nộp đáp án lên DRES thật** và xác nhận. DRES nhận câu trả lời chữ qua trường `text`. Dùng ngôn ngữ của đề hoặc theo yêu cầu của BTC. [Payload và cách gửi bằng API](EXPERIMENTS_VI.md#phương-án-nộp-qa-qua-api)
 
-Trong chế độ tự nộp, model đề xuất đáp án có ảnh làm bằng chứng và app tự gửi khi task vẫn khớp.
-
-### Phương án nộp QA qua API
-
-Trong Postman, chọn **POST**, thay các giá trị giữ chỗ trong URL dưới đây và chọn **Body → raw → JSON** (`Content-Type: application/json`). Kiểm tra lại Viewer đang ở đúng task QA trước khi bấm **Send**. Cả hai loại bài dùng endpoint này và DRES tự gắn bài vào task đang chạy, nên không gửi `taskId`.
-
-```text
-https://dres.2hbread.com/api/v2/submit/<EVALUATION_ID>?session=<SESSION_ID>
-```
-
-Body QA chỉ có trường `text` trong đối tượng đáp án. Số `3` chỉ minh họa cú pháp.
-
-```json
-{"answerSets":[{"answers":[{"text":"3"}]}]}
-```
-
-Để đối chiếu, body của KIS chứa mã ảnh và collection.
-
-```json
-{"answerSets":[{"answers":[{"mediaItemName":"day1_Kitchen_08_269","mediaItemCollectionName":"castle5000"}]}]}
-```
+Với câu hỏi so hai trạng thái, mở ảnh thứ nhất và bấm **Chọn làm ảnh A**. Tìm hoặc mở ảnh thứ hai, bấm **Chọn làm ảnh B**, rồi mở **Đối chiếu A/B**. Có thể ghi chú bằng chứng dưới mỗi ảnh, đóng cửa sổ, tìm tiếp rồi quay lại. Ghi chú nằm trong tab đang mở. Khi chuyển task, app tự dọn hai ảnh và ghi chú. Người thi tự đối chiếu và nhập đáp án QA. [Kết quả thử 24 câu QA](EXPERIMENTS_VI.md#đối-chứng-qa-một-ảnh-và-hai-ảnh)
 
 ### Đọc phản hồi nộp bài
 
-| Phản hồi | Cách xử lý |
+| Phản hồi | Thao tác |
 |---|---|
-| `200 CORRECT` hoặc `200 WRONG` | Đọc trường `submission` để biết đúng hay sai. QA có thể có kết quả ngay khi cùng đáp án đã được chấm trước đó. |
-| `202 INDETERMINATE` | Đã nhận và đang chờ chấm. Điểm QA tính theo lúc gửi bài. Chờ kết quả trên bảng điểm, vì mỗi biến thể đáp án sai có thể bị trừ điểm riêng. |
-| `400 wrong state` | Kiểm tra Viewer xem task đã bắt đầu hay hết giờ. |
-| `400` hoặc `500` kèm `Could not find media item` | Với KIS, kiểm tra `imageID` và collection `castle5000`. |
-| `401` hoặc `404` | Với `401`, đăng nhập lại. Với `404`, kiểm tra Evaluation ID và quyền tham gia. |
-| `412` | Đọc chi tiết lỗi để phân biệt sai loại bài, nộp trùng hoặc nhóm đã có bài đúng. |
-| Timeout hoặc phản hồi không xác định | Kiểm tra Viewer và trạng thái bài trước khi quyết định gửi lại. |
+| `MOCK_ACCEPTED` | Chế độ luyện đã ghi nhận thao tác. |
+| `CORRECT` / `WRONG` | DRES đã chấm bài. Bài sai có thể bị trừ điểm. |
+| `202 INDETERMINATE` | DRES đã nhận đáp án QA và đang chờ trọng tài chấm. |
+| `UNKNOWN` hoặc timeout khi nộp | Kiểm tra lịch sử và trạng thái DRES trước khi cân nhắc gửi lại. |
+| `400 wrong state` hoặc task đã đổi | Kiểm tra buổi thi và task đang chạy, rồi bấm **Cập nhật task**. |
 
-Castle Local giữ phiên DRES trong RAM, hỏi xác nhận trước khi nộp ảnh hoặc đáp án và không tự gửi lại `POST` khi lỗi kết nối. Nhật ký `artifacts/submissions.jsonl` ghi ảnh hoặc đáp án và kết quả thao tác, không ghi mật khẩu hoặc Session ID.
+## Luyện local trước giờ thi
 
-**Trạng thái kiểm thử trên máy.** Đã kiểm tra CLIP CUDA, điều hướng ảnh và hai luồng nộp KIS/QA bằng mock. Test API giả lập xác minh payload QA và trạng thái `202 INDETERMINATE`. DRES thật cần kiểm tra trong buổi luyện do BTC mở.
+Chọn **Luyện local → Kết nối luyện local**, rồi chọn `local-practice` cho KIS hoặc `local-practice-qa` cho QA. Khi xác nhận nộp, app ghi kết quả mock trong phiên. [Bài KIS theo bốn mốc kèm ảnh đích](EXPERIMENTS_VI.md#một-bài-luyện-theo-bốn-mốc)
 
-## 6. Nếu nhóm có metadata CSV
+QA luyện nhanh có thể dùng **Các chụp đèn treo phía trên đảo bếp có màu gì?**. Tìm `pendant lamps above the kitchen island`, mở một ảnh thấy rõ đèn, chọn QA trong **Kiểm ảnh theo yêu cầu** và nhập câu hỏi. Xem bằng chứng, điền hoặc sửa đáp án, rồi bấm **Nộp thử QA**.
 
-File CSV không nằm trong các tệp đã cung cấp, nên gói không tự giả định đã có caption.
+<a id="thử-checklist-kis"></a>
 
-Trong config.json, đặt `metadata_csv` là đường dẫn CSV tương đối với dự án hoặc đường dẫn tuyệt đối. Cột `imageID` được dùng nguyên giá trị để nộp. Khóa nối ưu tiên `relative_path`, rồi `filename`; nếu chỉ có hour/frame thì dựng tên HH_frame.jpg.
+### Thử kiểm một ảnh KIS
+
+Mở ảnh rồi nhập gợi ý chi tiết. Qwen trả chi tiết có vẻ khớp, có mâu thuẫn hoặc chưa đủ bằng chứng. Trong bộ thử, Qwen đánh dấu nhầm 22/78 ảnh âm, nên xem lại ảnh lớn hoặc khung lân cận trước khi nộp. Luồng nhiều lượt gọi cũ có thể mở riêng bằng `-EnableHintPipeline` khi tái lập benchmark. [Kết quả kiểm ảnh local](EXPERIMENTS_VI.md#kiểm-một-ảnh-qua-ollama)
+
+### So SigLIP 2 và CLIP trên web
+
+Chọn **SigLIP 2 + BM25** hoặc **CLIP + BM25** ở thanh bên và chạy lại cùng câu. Cả hai dùng cùng metadata partner, cùng bộ lọc Batch/giờ và cùng danh sách ẩn `test_card`. Dòng kết quả và log cho biết phương pháp thực sự đã chạy. **Tìm ảnh tương tự** dùng vector ảnh của encoder đang chọn. Có thể tìm bằng cụm tiếng Anh trước khi đăng nhập DRES. [Đối chứng SigLIP 2 và giữ ảnh qua các mốc](EXPERIMENTS_VI.md#replay-lưới-kis-qua-bốn-mức-gợi-ý) · [Thử metadata theo từng người](EXPERIMENTS_VI.md#metadata-theo-trường-và-theo-từng-người) · [Pilot vùng ảnh](EXPERIMENTS_VI.md#pilot-vùng-ảnh-của-partner)
+
+## Ghi log và đối chiếu sau thi
+
+**Trong lúc thi**, bấm **Cập nhật task** khi màn hình lớp chuyển câu rồi tìm theo từng gợi ý. Dòng kết quả hiện **Đã lưu log**. Nếu app báo log chưa gắn task, cập nhật task trước lượt tiếp theo. Thông báo **Chưa ghi được log** cho biết app vẫn trả ảnh và cần kiểm tra quyền ghi hoặc dung lượng ổ chứa `artifacts`.
+
+Mỗi lần khởi động tạo một tên file riêng trong `artifacts/search_logs/`. Lượt tìm đầu tiên ghi file. Sao lưu mọi file JSONL của buổi thi, kể cả khi đổi cổng hoặc khởi động lại. Log giữ nguyên câu truy vấn, mã task đã cập nhật, Batch/giờ, phương pháp, thời điểm UTC và danh sách ảnh API trả về theo thứ tự hạng, kèm ID và điểm. Tìm theo ảnh cũng có log. Mở trang và duyệt trống không tạo lượt tìm. Log không lưu thông tin đăng nhập.
+
+**Sau khi thầy cung cấp đáp án**, lưu `artifacts/dap-an-kis.csv` ở định dạng CSV UTF-8. Mỗi dòng ghi một ảnh đúng và một mã đối chiếu. Ưu tiên `task_id` lấy từ log và ID ảnh DRES. Ví dụ dưới dùng bài luyện.
 
 ```csv
-relative_path,imageID,description
-Batch1/08_262.jpg,day1_Kitchen_08_262,People in a kitchen
+task_id,image_id
+local-practice,day1_Kitchen_08_353
 ```
 
-Nếu các Batch có file trùng tên nhưng thuộc ngày/nguồn khác nhau, metadata cần relative_path và imageID đúng cho từng file. Không coi Batch1/2/3 là day1/2/3. Nếu không có metadata, mặc định item_prefix theo tài liệu thầy là day1_Kitchen_; đối chiếu collection thực tế trước khi thi.
+Lặp lại `task_id` nếu thầy cho nhiều ảnh đúng. Có thể dùng cột `task_name` hoặc `task_ref` thay cho `task_id`. Nếu trùng mã task giữa hai buổi, thêm cột `evaluation`. Với lượt chưa gắn task, dùng `search_id` của lượt đó. Dùng `image_id` cho mã DRES hoặc tên file, ví dụ `08_353.jpg`.
 
-Caption metadata hiện chỉ được hiển thị khi xem ảnh, **chưa dùng BM25/reranking** trong phiên bản này.
-
-## 7. Đánh giá nhanh trước thi
-
-Tạo file queries.jsonl, mỗi dòng một JSON. Chọn ảnh và tự viết truy vấn; relevant là danh sách imageID được chấp nhận. Không coi ví dụ dưới đây là nhãn thật đã được BTC xác nhận:
-
-```json
-{"query":"a person adjusting another person's head camera","relevant":["day1_Kitchen_08_269"]}
-```
-
-Chạy bằng Python của ml-gpu:
+Chạy từ thư mục dự án. Lệnh chọn các lượt có chế độ **DRES thật**. Khi luyện với đáp án ví dụ, dùng `--mode mock`.
 
 ```powershell
-& "D:\UIT\.venvs\ml-gpu\Scripts\python.exe" -m castle evaluate queries.jsonl
+$castleLogs = (Get-ChildItem .\artifacts\search_logs\*.jsonl).FullName
+& 'D:\UIT\.venvs\ml-gpu\Scripts\python.exe' -m scripts.score_search_log --logs $castleLogs --answers .\artifacts\dap-an-kis.csv --out .\artifacts\bao-cao-xep-hang --mode real
 ```
 
-Kết quả là Hit@1/5/10/50 và MRR@200, ghi artifacts/evaluation_report.json. Hit@K nghĩa là ít nhất một ảnh đúng vào top K, không gọi nhầm là recall khi một query có nhiều ảnh đúng. Nên tự chuẩn bị khoảng 15–30 mô tả khác nhau, giữ lại một phần để kiểm tra sau khi cải tiến.
+- **`searches.csv`** cho biết mỗi truy vấn trả bao nhiêu ảnh, mã ảnh đúng tìm thấy đầu tiên và hạng của ảnh đó. `miss` nghĩa là ảnh đúng nằm ngoài danh sách đã trả về. `unmapped` nghĩa là chưa có đáp án ghép với lượt đó. `error` ghi lượt tìm gặp lỗi.
+- **`tasks.csv`** ghi hạng tốt nhất, lượt đầu tiên thấy ảnh đúng, thời gian tính từ lượt tìm đầu tiên đã ghi của task, và các cột Hit@K. Hit@K tính ảnh đúng xuất hiện ít nhất một lần qua các lượt của task. Ô trống nghĩa là log chưa đủ để xác định. Ví dụ, nếu chỉ tìm 60 ảnh và chưa thấy ảnh đúng, Hit@100 để trống.
 
-Đã tạo bộ nhãn nội bộ ban đầu trong `evaluation/` (9 dev + 3 holdout); nhãn còn thưa và kết quả thấp, chưa đại diện chất lượng cuộc thi. Chi tiết và latency thật xem `notes/EXPERIMENTS.md`. Lưu report riêng theo split vì CLI ghi đè evaluation_report.json mỗi lần.
+Hạng phản ánh danh sách tìm mà hệ thống trả về. Ảnh ở trang kết quả có thể chưa được người thi cuộn tới. Kết quả nộp bài vẫn nằm trong `artifacts/submissions.jsonl`.
 
-## 8. Kiểm thử và giới hạn
+## Xử lý sự cố tại chỗ
 
-```powershell
-& "D:\UIT\.venvs\ml-gpu\Scripts\python.exe" -m unittest discover -s tests -v
-```
+- **`ERR_CONNECTION_REFUSED`**. Mở địa chỉ Uvicorn in ra và kiểm tra terminal server còn chạy.
+- **Ollama thiếu model**. Kiểm tra `ollama list` và chờ `qwen3-vl:4b-instruct` tải xong. Có thể tiếp tục tìm ảnh và xác nhận bằng tay.
+- **Gemini HTTP 401 hoặc 403**. Kiểm tra khóa và tùy chọn `-EnablePaidReview` nếu đang thử nút trả phí.
+- **Hết ngân sách 20 giây**. Tiếp tục duyệt ảnh đang mở hoặc dùng **Tìm ảnh** với mô tả EN ở mốc mới.
+- **`Task này đã có lượt nộp`**. Xem lịch sử phiên. Khi màn hình lớp chuyển task, bấm **Cập nhật task** rồi nhập đề mới.
 
-Tests dùng encoder giả lập để kiểm tra số học xếp hạng, bộ lọc, thứ tự frame, cache, OOM, index nhất quán, API và DRES mock; không đo chất lượng CLIP trên Castle5000. Gói không kèm 5.000 ảnh hay model weights. Cần kiểm tra inference CUDA, thời gian build và chất lượng truy vấn trên máy thật. Tài liệu VALIDATION.md ghi kết quả kiểm tra bản đóng gói.
-
-Máy Windows này đã qua **26 tests**, CLIP CUDA thật, full build và Chrome thật ngày 20/11/2026; xem phần local trong VALIDATION.md và notes/PROGRESS.md. Kiểm tra trình duyệt lại với server đang chạy:
-
-```powershell
-# Nếu chuyển máy: cài Playwright vào thư mục công cụ riêng, dùng Chrome đã có.
-& "D:\UIT\.venvs\ml-gpu\Scripts\python.exe" -m pip install --target .runtime\browser-tools playwright
-& "D:\UIT\.venvs\ml-gpu\Scripts\python.exe" scripts\smoke_browser.py --expected-count 4971
-```
-
-Smoke browser chặn request ngoài localhost và chỉ nộp mock. Khi checkpoint đã tải, có thể đặt `$env:HF_HUB_OFFLINE="1"` trước start để nạp từ cache; không đặt biến này trước lần tải model đầu tiên. Không cần đặt HF token cho baseline công khai.
-
-## Nguồn tham khảo
-
-- Repo giảng viên: https://github.com/linh222/castle5000_contest (đã xem commit fe88a0164ccc13504997ec83efe06ef1d841d5f2).
-- OpenCLIP API và checkpoint: https://github.com/mlfoundations/open_clip
-- FastAPI: https://fastapi.tiangolo.com/
-- Quy tắc nộp KIS và QA: `DRES_HuongDan_Castle5000_QA.pdf`, đặc biệt mục 7–10, do người dùng cung cấp ngày 22/11/2026.
-
-Phần nâng cấp sau thi thử: caption + BM25/hybrid, so sánh model, query rewriting, reranking một tập ứng viên nhỏ. Bản này ưu tiên hoàn tất luồng sử dụng và đo được baseline.
+[Nhật ký thực nghiệm, cách chạy benchmark và kết quả](EXPERIMENTS_VI.md) · [Mốc GitHub đã bàn giao](https://github.com/nguyenanfms/castle5000-image-retrieval/tree/10f6535/Final_Project)

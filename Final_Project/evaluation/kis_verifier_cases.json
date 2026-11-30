@@ -1,0 +1,17 @@
+[
+  {"id":"headcam", "second":60, "correct":["08_269.jpg", "08_272.jpg"]},
+  {"id":"laptop", "second":90, "correct":["08_353.jpg"]},
+  {"id":"phone-walk", "second":90, "correct":["08_1847.jpg"]},
+  {"id":"cups", "second":60, "correct":["12_2648.jpg"]},
+  {"id":"board-carried", "second":90, "correct":["13_324.jpg", "13_311.jpg"]},
+  {"id":"camera-edge", "second":90, "correct":["20_3449.jpg"]},
+  {"id":"ext-pink-cloth", "second":90, "correct":["15_1734.jpg"], "uncertain":["15_1778.jpg", "15_1772.jpg"]},
+  {"id":"headcam", "second":90, "correct":[]},
+  {"id":"stove-group", "second":90, "correct":[]},
+  {"id":"phone-edge", "second":90, "correct":[]},
+  {"id":"seated-island", "second":90, "correct":[]},
+  {"id":"ext-foreground-hoodie", "second":90, "correct":[]},
+  {"id":"ext-right-doorway", "second":90, "correct":[]},
+  {"id":"ext-sofa-screen", "second":90, "correct":[]},
+  {"id":"island-sink", "second":90, "correct":[]}
+]

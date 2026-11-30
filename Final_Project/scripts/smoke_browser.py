@@ -94,6 +94,16 @@ def main():
         expect(page.locator(".score").first).to_be_visible()
         checks.append("real text search")
 
+        retrieval_status = page.request.get(f"{args.url.rstrip('/')}/api/status").json()
+        if retrieval_status.get("siglip2", {}).get("available") and retrieval_status["metadata"]["available"]:
+            expect(page.locator("#searchMode")).to_have_value("siglip2_hybrid")
+            expect(page.locator("#resultsInfo")).to_contain_text("SigLIP 2 + BM25")
+            page.locator("#searchMode").select_option("hybrid")
+            expect(page.locator("#resultsInfo")).to_contain_text("CLIP + BM25", timeout=180000)
+            page.locator("#searchMode").select_option("siglip2_hybrid")
+            expect(page.locator("#resultsInfo")).to_contain_text("SigLIP 2 + BM25", timeout=180000)
+            checks.append("SigLIP 2 + BM25 default with CLIP + BM25 selectable in the same session")
+
         page.locator("#batch").select_option("Batch2")
         expect(page.locator("#searchButton")).to_be_enabled(timeout=30000)
         assert all("Batch2" in value for value in page.locator(".card small").all_text_contents())
@@ -137,14 +147,26 @@ def main():
         expect(page.locator("#evaluationControls")).to_be_visible()
         expect(page.locator("#evaluation option")).to_have_count(3)
         page.locator("#evaluation").select_option("local-practice")
-        expect(page.locator("#taskLabel")).not_to_be_empty()
+        expect(page.locator("#taskLabel")).to_contain_text("KIS")
+        with page.expect_response("**/api/search") as match:
+            page.locator("#searchButton").click()
+        logged = match.value.json()
+        assert logged["search_id"] and logged["task_logged"]
+        expect(page.locator("#resultsInfo")).to_contain_text("Đã lưu log")
+        checks.append("search rank logging under the selected mock task")
         expect(page.locator("#autoForm")).to_be_hidden()
-        page.locator("#toggleAuto").click()
-        expect(page.locator("#autoForm")).to_be_visible()
-        page.locator("#toggleAuto").click()
-        expect(page.locator("#autoForm")).to_be_hidden()
+        app_status = page.request.get(f"{args.url.rstrip('/')}/api/status").json()
+        if app_status["hint_pipeline"]:
+            if app_status["auto_provider"] == "gemini":
+                page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#toggleAuto").click()
+            expect(page.locator("#autoForm")).to_be_visible()
+            page.locator("#toggleAuto").click()
+            expect(page.locator("#autoForm")).to_be_hidden()
+        else:
+            expect(page.locator("#toggleAuto")).to_be_hidden()
         expect(page.locator("#history")).to_contain_text("Chưa có lượt nộp.")
-        checks.append("automatic submission defaults off, toggles on/off without sending")
+        checks.append("automatic submission defaults off")
         page.locator(".card").first.click()
         expect(page.locator("#submitButton")).to_be_enabled()
         page.once("dialog", lambda dialog: dialog.dismiss())
@@ -154,7 +176,7 @@ def main():
         page.locator("#submitButton").click()
         expect(page.locator("#submissionResult")).to_contain_text("MOCK_ACCEPTED")
         page.locator("#closeDialog").click()
-        page.locator("details summary").click()
+        page.locator("#submissionHistory summary").click()
         expect(page.locator("#history")).to_contain_text("MOCK_ACCEPTED")
         page.reload()
         expect(page.locator("#connectionLabel")).to_contain_text("Luyện local")
@@ -166,7 +188,65 @@ def main():
         expect(page.locator("#submitQa")).to_be_disabled()
         page.locator(".card").first.click()
         expect(page.locator("#submitButton")).to_be_disabled()
+        compare_requests = []
+        track_compare = lambda request: compare_requests.append(request.url) if request.method == "POST" else None
+        page.on("request", track_compare)
+        first_source = page.locator("#largeImage").get_attribute("src")
+        page.locator("#pinA").click()
+        page.locator("#pinB").click()
         page.locator("#closeDialog").click()
+        page.locator("#openComparison").click()
+        expect(page.locator("#compareEvidenceB")).to_be_hidden()
+        page.locator("#closeComparison").click()
+        page.locator(".card").nth(1).click()
+        second_source = page.locator("#largeImage").get_attribute("src")
+        assert first_source != second_source
+        page.locator("#pinB").click()
+        page.locator("#compareFromImage").click()
+        expect(page.locator("#comparisonDialog")).to_be_visible()
+        expect(page.locator("#compareImageA")).to_have_attribute("src", first_source)
+        expect(page.locator("#compareImageB")).to_have_attribute("src", second_source)
+        page.wait_for_function("['compareImageA','compareImageB'].every(id => document.getElementById(id).naturalWidth > 0)")
+        page.locator("#compareNoteA").fill("Bằng chứng thứ nhất")
+        page.locator("#closeComparison").click()
+        page.locator("#openComparison").click()
+        expect(page.locator("#compareNoteA")).to_have_value("Bằng chứng thứ nhất")
+        page.locator("#closeComparison").click()
+        page.remove_listener("request", track_compare)
+        assert compare_requests == [], compare_requests
+        page.locator("#evaluation").select_option("local-practice")
+        expect(page.locator("#qaForm")).to_be_hidden()
+        expect(page.locator("#openComparison")).to_be_hidden()
+        page.locator("#evaluation").select_option("local-practice-qa")
+        expect(page.locator("#qaForm")).to_be_visible()
+        page.locator(".card").first.click()
+        checks.append("manual A/B evidence from two distinct images, per-image notes, task reset, zero POST requests")
+        review_calls = []
+
+        def fake_review(route):
+            body = route.request.post_data_json
+            review_calls.append(body)
+            route.fulfill(json={"key": body["key"], "kind": "QA", "model": app_status["frame_review"]["ollama"],
+                                "status": "supported", "evidence": "Ảnh có một vật màu đỏ.", "answer": "đỏ"})
+
+        page.route("**/api/image/review", fake_review)
+        page.locator("#frameReview summary").click()
+        if not app_status["frame_review"].get("gemini"):
+            expect(page.locator("#frameReviewPaid")).to_be_hidden()
+        expect(page.locator("#frameReviewKind")).to_have_value("QA")
+        page.locator("#frameReviewHint").fill("Vật này màu gì?")
+        page.locator("#frameReviewLocal").click()
+        expect(page.locator("#frameReviewResult")).to_contain_text("Đáp án gợi ý: đỏ")
+        expect(page.locator("#qaAnswer")).to_be_empty()
+        image_key = page.locator("#largeImage").get_attribute("src").rsplit("/", 1)[-1]
+        assert len(review_calls) == 1 and review_calls[0] == {
+            "key": image_key, "kind": "QA", "hint": "Vật này màu gì?", "provider": "ollama",
+        }
+        page.locator("#useFrameAnswer").click()
+        expect(page.locator("#imageDialog")).to_be_hidden()
+        expect(page.locator("#qaAnswer")).to_have_value("đỏ")
+        expect(page.locator("#history p")).to_have_count(1)
+        checks.append("selected-frame QA proposal, optional copy, zero automatic submissions")
         page.locator("#qaAnswer").fill("  đỏ  ")
         page.once("dialog", lambda dialog: dialog.dismiss())
         page.locator("#submitQa").click()
@@ -178,7 +258,7 @@ def main():
         expect(page.locator("#qaAnswer")).to_be_empty()
         page.reload()
         expect(page.locator("#qaForm")).to_be_visible()
-        page.locator("details summary").click()
+        page.locator("#submissionHistory summary").click()
         expect(page.locator("#history")).to_contain_text("QA · đỏ · MOCK_ACCEPTED")
         page.locator("#evaluation").select_option("local-practice")
         expect(page.locator("#qaForm")).to_be_hidden()
@@ -205,7 +285,7 @@ def main():
         assert not errors, errors
         assert not external, external
         report = {"checks": checks, "page_errors": errors, "external_requests": external,
-                  "browser": browser.version, "notice": "Real CLIP search; submission is local MOCK_ACCEPTED only. Error paths are explicitly injected."}
+                  "browser": browser.version, "notice": "Real local image retrieval; submission is local MOCK_ACCEPTED only. Error paths are explicitly injected."}
         (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps(report, ensure_ascii=False, indent=2))
         browser.close()

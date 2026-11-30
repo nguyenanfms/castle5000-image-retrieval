@@ -1,0 +1,14 @@
+{
+  "headcam": {"positive": ["08_269.jpg"], "negative": ["09_3183.jpg", "11_3316.jpg", "11_1652.jpg", "09_3182.jpg", "20_2905.jpg", "12_140.jpg", "09_2323.jpg"], "uncertain": []},
+  "laptop": {"positive": ["08_353.jpg"], "negative": ["13_341.jpg", "08_358.jpg", "20_3449.jpg", "08_1804.jpg", "09_2686.jpg", "09_990.jpg", "09_2421.jpg"], "uncertain": []},
+  "phone-walk": {"positive": ["08_1847.jpg"], "negative": ["15_2699.jpg", "13_324.jpg", "08_3144.jpg", "20_1559.jpg", "12_2910.jpg", "08_3191.jpg", "12_2995.jpg"], "uncertain": []},
+  "fridge": {"positive": ["09_1573.jpg"], "negative": ["12_708.jpg", "12_717.jpg", "12_724.jpg"], "uncertain": ["12_821.jpg", "08_1802.jpg", "09_1780.jpg", "12_887.jpg"]},
+  "sink-board": {"positive": ["09_2183.jpg"], "negative": ["17_1008.jpg", "11_925.jpg", "17_1002.jpg", "08_2513.jpg", "20_2774.jpg", "09_782.jpg"], "uncertain": ["09_1952.jpg"]},
+  "cups": {"positive": [], "negative": ["12_2670.jpg", "17_1304.jpg", "08_875.jpg", "17_2431.jpg", "17_665.jpg", "17_407.jpg", "17_455.jpg", "17_241.jpg"], "uncertain": []},
+  "board-carried": {"positive": ["13_324.jpg", "13_311.jpg"], "negative": ["19_1547.jpg", "20_487.jpg", "09_2237.jpg", "18_3428.jpg", "17_2421.jpg", "12_2907.jpg"], "uncertain": []},
+  "stove-group": {"positive": ["13_3663.jpg"], "negative": ["14_3111.jpg", "13_163.jpg", "13_290.jpg", "13_309.jpg", "13_534.jpg", "12_2453.jpg", "13_933.jpg"], "uncertain": []},
+  "island-sink": {"positive": ["15_1248.jpg"], "negative": ["11_925.jpg", "17_2431.jpg", "08_670.jpg", "08_1270.jpg", "19_3095.jpg", "16_2914.jpg"], "uncertain": ["11_873.jpg"]},
+  "phone-edge": {"positive": ["16_1509.jpg"], "negative": ["08_670.jpg", "08_2035.jpg", "20_1039.jpg", "12_1995.jpg", "12_1976.jpg", "11_730.jpg", "20_967.jpg"], "uncertain": []},
+  "seated-island": {"positive": ["20_1478.jpg"], "negative": ["17_772.jpg", "17_777.jpg", "17_2573.jpg", "19_932.jpg", "17_838.jpg", "19_935.jpg", "16_3334.jpg"], "uncertain": []},
+  "camera-edge": {"positive": ["20_3449.jpg"], "negative": ["08_1136.jpg", "08_2215.jpg", "08_1294.jpg", "14_3148.jpg", "16_2363.jpg", "14_3140.jpg", "08_2553.jpg"], "uncertain": []}
+}

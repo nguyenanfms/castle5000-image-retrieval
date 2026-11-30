@@ -2,7 +2,8 @@
 const $ = id => document.getElementById(id);
 const state = {selected:null, results:[], session:null, status:null, searchSerial:0, imageSerial:0,
  task:null, taskError:'', taskLoading:false, selecting:false, submitting:false,
- autoSerial:0, autoToggling:false};
+ autoSerial:0, autoToggling:false, qaSuggested:'', frameReviewSerial:0, frameReviewBusy:false,
+ frameReviewAnswer:'', frameReviewDefault:'', comparison:{A:null,B:null}};
 let toastTimer;
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,6000);}
 function notice(message){$('notice').textContent=message;$('notice').hidden=!message;}
@@ -17,7 +18,8 @@ async function api(path,body){
  return data;
 }
 function busy(button,yes,label){button.disabled=yes;if(label)button.textContent=label;}
-function searchModeLabel(mode){return mode==='hybrid'?'CLIP + BM25':'CLIP';}
+const searchModeLabels={siglip2_hybrid:'SigLIP 2 + BM25',siglip2:'SigLIP 2',hybrid:'CLIP + BM25',clip:'CLIP'};
+function searchModeLabel(mode){return searchModeLabels[mode]||'CLIP';}
 function renderCards(records){
  state.results=records;$('results').replaceChildren();$('empty').hidden=records.length>0;
  records.forEach(record=>{
@@ -35,18 +37,34 @@ async function search(imageKey=null){
  $('resultsInfo').textContent='Lần tìm đầu có thể lâu hơn vì cần nạp model vào RAM/GPU.';
  try{
   const query=$('query').value;
+  const requestedMode=$('searchMode').value;
   const data=await api('/api/search',{query,k:Number($('limit').value),batch:$('batch').value,
-   hour:$('hour').value===''?null:Number($('hour').value),image_key:imageKey,mode:$('searchMode').value});
+   hour:$('hour').value===''?null:Number($('hour').value),image_key:imageKey,mode:requestedMode,
+   task_ref:state.task?.ref??null});
   if(serial!==state.searchSerial)return;renderCards(data.results);
   $('resultsTitle').textContent=imageKey?'Ảnh tương tự':$('query').value.trim()?'Kết quả tìm kiếm':'Duyệt theo thứ tự frame';
   const method=query.trim()&&!imageKey?` · ${searchModeLabel(data.search_mode)}`:'';
-  $('resultsInfo').textContent=`${data.results.length} ảnh · ${data.took_ms} ms${method}`;
-  notice('');if($('query').value.length>250)notice('Mô tả dài có thể bị CLIP cắt bớt. Hãy ưu tiên hành động và đồ vật quan trọng.');
+  const messages=[];
+  if(query.trim()||imageKey){
+   if(!data.search_id)messages.push('Chưa ghi được log. Kiểm tra thư mục artifacts và terminal.');
+   else if(state.session?.evaluation&&!data.task_logged)messages.push('Log chưa gắn task. Bấm Cập nhật task trước lượt tìm tiếp theo.');
+   if(requestedMode.startsWith('siglip2')&&!data.search_mode.startsWith('siglip2'))
+    messages.push('SigLIP 2 chưa sẵn sàng. Đã tìm bằng CLIP.');
+  }
+  if(query.length>250&&!imageKey)messages.push('Mô tả dài có thể bị encoder cắt bớt. Hãy ưu tiên hành động và đồ vật quan trọng.');
+  $('resultsInfo').textContent=`${data.results.length} ảnh · ${data.took_ms} ms${method}${data.search_id?' · Đã lưu log':''}`;
+  notice(messages.join(' '));
  }catch(error){if(serial!==state.searchSerial)return;notice(error.message);$('resultsInfo').textContent='Chưa tìm được.';}
  finally{if(serial===state.searchSerial)busy($('searchButton'),false,'Tìm ảnh ↗');}
 }
 async function openImage(record){
  const serial=++state.imageSerial;state.selected=record;
+ resetFrameReview();
+ const hint=$('frameReviewHint');
+ if($('frameReviewKind').value==='KIS'&&(!hint.value.trim()||hint.value===state.frameReviewDefault)){
+  state.frameReviewDefault=$('query').value.trim();
+  hint.value=state.frameReviewDefault;
+ }
  $('dialogTitle').textContent=`${record.batch} / ${record.filename}`;$('selectedFilename').textContent=record.filename;
  $('selectedInfo').textContent=`${record.batch} · giờ ${record.hour??'?'} · frame ${record.frame??'?'}`;
  $('selectedItem').textContent=record.item_name||'Chưa ánh xạ được mã DRES';$('selectedDescription').textContent=record.description||'';
@@ -59,6 +77,78 @@ async function openImage(record){
    const im=document.createElement('img');im.src=r.thumb;im.alt=r.filename;const s=document.createElement('span');s.textContent=r.filename;
    b.append(im,s);b.onclick=()=>openImage(r);$('neighbors').append(b);});
  }catch(error){toast(error.message);}
+}
+function resetFrameReview(){
+ state.frameReviewSerial++;
+ state.frameReviewAnswer='';
+ $('frameReviewResult').textContent='';
+ $('useFrameAnswer').hidden=true;
+}
+function updateComparison(){
+ for(const slot of ['A','B']){
+  const record=state.comparison[slot];
+  const picture=$(`compareImage${slot}`);
+  $(`compareName${slot}`).textContent=record?`Ảnh ${slot} · ${record.filename}`:`Ảnh ${slot} · Chưa chọn`;
+  $(`compareEvidence${slot}`).hidden=!record;
+  $(`remove${slot}`).hidden=!record;
+  if(record){
+   const source=`/api/image/${record.key}`;
+   if(picture.getAttribute('src')!==source)picture.src=source;
+   picture.alt=record.filename;
+  }else{
+   picture.removeAttribute('src');
+   picture.alt='';
+  }
+ }
+ const empty=!state.comparison.A&&!state.comparison.B;
+ $('openComparison').hidden=empty;
+ $('compareFromImage').hidden=empty;
+ if(empty&&$('comparisonDialog').open)$('comparisonDialog').close();
+}
+function changeComparisonSlot(slot,record){
+ const other=slot==='A'?'B':'A';
+ if(record&&state.comparison[other]?.key===record.key){
+  toast(`Ảnh này đã được chọn làm ảnh ${other}.`);
+  return;
+ }
+ if(state.comparison[slot]?.key===record?.key)return;
+ state.comparison[slot]=record;
+ $(`compareNote${slot}`).value='';
+ updateComparison();
+ if(record)toast(`Đã chọn ảnh ${slot} · ${record.filename}`);
+}
+function showComparison(){
+ if($('imageDialog').open)$('imageDialog').close();
+ if(!$('comparisonDialog').open)$('comparisonDialog').showModal();
+}
+async function reviewFrame(provider){
+ const hint=$('frameReviewHint').value.trim();
+ const kind=$('frameReviewKind').value;
+ const key=state.selected?.key;
+ if(!key||!hint||state.frameReviewBusy)return;
+ if(provider==='gemini'&&!confirm('Gửi ảnh đang mở và đề tới Gemini để kiểm tra? Lượt này có phí API.'))return;
+ resetFrameReview();
+ const serial=state.frameReviewSerial;
+ const current=()=>serial===state.frameReviewSerial&&key===state.selected?.key&&$('imageDialog').open;
+ state.frameReviewBusy=true;
+ $('frameReviewLocal').disabled=true;
+ $('frameReviewPaid').disabled=true;
+ $('frameReviewResult').textContent='Đang kiểm ảnh đang mở…';
+ try{
+  const data=await api('/api/image/review',{key,kind,hint,provider});
+  if(!current())return;
+  const label=data.answer?`Đáp án gợi ý: ${data.answer}`:
+   {supported:'Chi tiết có vẻ khớp',contradicted:'Có chi tiết mâu thuẫn',unclear:'Chưa đủ bằng chứng'}[data.status];
+  $('frameReviewResult').textContent=[label,data.evidence,data.model].filter(Boolean).join(' · ');
+  state.frameReviewAnswer=data.answer;
+  $('useFrameAnswer').hidden=!(kind==='QA'&&state.task?.kind==='QA'&&data.answer);
+ }catch(error){
+  if(current())$('frameReviewResult').textContent=error.message;
+ }finally{
+  state.frameReviewBusy=false;
+  $('frameReviewLocal').disabled=false;
+  $('frameReviewPaid').disabled=false;
+ }
 }
 function updateSubmit(){
  const logged=state.session?.logged_in;
@@ -75,9 +165,11 @@ function updateSubmit(){
   state.taskError||(!state.task?.task?'Chưa có task đang chạy.':kind?state.task.task.name||kind:'Task hiện tại chưa xác định được loại.');
  $('qaForm').hidden=!isQa;
  const enabled=!!state.session?.auto_enabled;
- $('autoControls').hidden=!hasEvaluation;
+ const checklist=state.status?.kis_verification==='checklist';
+ $('autoControls').hidden=!hasEvaluation||!state.status?.hint_pipeline;
  $('toggleAuto').disabled=busy||state.autoToggling;
- $('toggleAuto').textContent=enabled?'Tắt tự nộp':'Bật tự nộp';
+ $('toggleAuto').textContent=(checklist||isQa)?(enabled?'Tắt xử lý gợi ý':'Bật xử lý gợi ý'):
+  (enabled?'Tắt tự nộp':'Bật tự nộp');
  $('toggleAuto').setAttribute('aria-pressed',String(enabled));
  $('autoForm').hidden=!enabled;
  $('runAuto').disabled=busy||!ready||!kind||state.autoToggling;
@@ -87,7 +179,7 @@ function updateSubmit(){
  $('submitButton').textContent=real?'Nộp ảnh lên DRES thật':'Nộp thử local';
  $('submitButton').disabled=busy||!ready||kind!=='KIS'||!state.selected?.item_name||!!state.selected?.ambiguous_item;
  $('submissionHelp').textContent=!logged?'Kết nối ở thanh bên trước khi nộp.':!hasEvaluation?'Chọn buổi thi trước khi nộp.':
-  isQa?'Dùng ảnh làm bằng chứng, rồi nhập đáp án QA ở thanh bên.':
+  isQa?'Kiểm tra ảnh bằng chứng và đáp án QA trước khi xác nhận ở thanh bên.':
   !ready||kind!=='KIS'?'Cập nhật task ở thanh bên trước khi nộp ảnh.':
   state.selected?.ambiguous_item?'Mã DRES trùng: cần sửa metadata.':
   real?'Đang ở chế độ thật. Nộp sai có thể bị trừ điểm.':'Mô phỏng thao tác; không gửi DRES và không chấm đúng/sai.';
@@ -120,6 +212,13 @@ async function reloadEvaluations(){
 }
 function setTask(task){
  if(state.task?.ref!==task?.ref){
+  resetFrameReview();
+  changeComparisonSlot('A',null);
+  changeComparisonSlot('B',null);
+  $('frameReviewKind').value=task?.kind==='QA'?'QA':'KIS';
+  $('frameReviewHint').value='';
+  state.frameReviewDefault='';
+  state.qaSuggested='';
   $('qaAnswer').value='';
   $('qaResult').textContent='';
   $('autoHint').value='';
@@ -140,7 +239,10 @@ async function toggleAuto(){
  if(enabled&&real){
   const provider=state.status.auto_provider;
   const transfer=provider==='gemini'?'\nGemini sẽ nhận đề và ảnh ứng viên để kiểm chứng.':'';
-  if(!confirm(`Bật tự nộp cho buổi DRES thật? App sẽ gửi bài có tính điểm khi model chọn được đáp án.${transfer}`))return;
+  const message=(state.status.kis_verification==='checklist'||state.task?.kind==='QA')?
+   'Bật đề xuất và ảnh bằng chứng cho buổi DRES thật? Bạn xác nhận trước khi nộp.':
+   'Bật tự nộp KIS cho buổi DRES thật? App sẽ gửi ảnh có tính điểm khi model xác nhận.';
+  if(!confirm(message+transfer))return;
  }else if(enabled&&state.status.auto_provider==='gemini'){
   if(!confirm('Gemini sẽ nhận đề và ảnh ứng viên qua Internet để kiểm chứng. Tiếp tục?'))return;
  }
@@ -176,15 +278,35 @@ async function runAuto(event){
   const data=await api('/api/dres/auto/prepare',{hint,task_ref:expected,mode:$('searchMode').value});
   if(!stillCurrent())return;
   renderCards(data.results);
-  $('resultsTitle').textContent='Ứng viên tự nộp';
+  $('resultsTitle').textContent='Ảnh ứng viên';
   $('resultsInfo').textContent=`${data.query} · ${searchModeLabel(data.search_mode)}`;
+  if(!data.search_id)notice('Chưa ghi được log. Kiểm tra thư mục artifacts và terminal.');
+  if(data.verification_error){
+   $('autoStatus').textContent=`${data.verification_error} Mở ảnh ứng viên để xác nhận.`;
+   return;
+  }
   if(!data.preview){
    $('autoStatus').textContent='Chưa đủ bằng chứng. Thêm gợi ý tiếp theo.';
    return;
   }
-  const {answer,evidence,observation}=data.preview;
+  const {answer,evidence,observation,models=[],used_fallback}=data.preview;
+  const source=models.length?`Model ${models.join(', ')}${used_fallback?' · Có dùng model dự phòng, kiểm tra kỹ.':'.'} `:'';
   $('autoEvidence').hidden=false;
   $('autoEvidence').onclick=()=>openImage(evidence);
+  if(data.kind==='QA'){
+   const field=$('qaAnswer');
+   if(!field.value.trim()||field.value===state.qaSuggested){
+    field.value=answer;
+    state.qaSuggested=answer;
+   }
+   $('autoStatus').textContent=`Đáp án đề xuất ${answer}. ${source}Mở ảnh bằng chứng rồi xác nhận nộp QA. ${observation}`;
+   updateSubmit();
+   return;
+  }
+  if(!data.ticket){
+   $('autoStatus').textContent=`Ảnh đề xuất ${answer}. ${source}Mở ảnh bằng chứng rồi xác nhận nộp. ${observation}`;
+   return;
+  }
   $('autoStatus').textContent=`Đang tự gửi ${answer}. ${observation}`;
   state.submitting=true;
   committing=true;
@@ -227,17 +349,24 @@ async function initialize(){
  try{const status=await api('/api/status');
   const firstLoad=!state.status;
   state.status=status;
+  $('frameReview').hidden=!status.frame_review?.ollama;
+  $('frameReviewPaid').hidden=!status.frame_review?.gemini;
   $('readyDot').classList.toggle('ready',status.ready);$('readyLabel').textContent=status.ready?'Index sẵn sàng':'Chưa có index';
   $('imageCount').textContent=status.stats?.indexed.toLocaleString('vi-VN')??'0';$('batchCount').textContent=status.batches.length;
   $('modelLabel').textContent=`${status.model.model_name} / ${status.model.pretrained}`;$('deviceLabel').textContent=`Thiết bị: ${status.device_setting}`;
   $('batch').replaceChildren(new Option('Tất cả Batch',''));status.batches.forEach(b=>$('batch').append(new Option(b,b)));
   const metadata=status.metadata;
-  $('searchMode').options[1].disabled=!metadata?.available;
-  if(!metadata?.available||firstLoad)$('searchMode').value=metadata?.available?'hybrid':'clip';
-  $('metadataInfo').textContent=metadata?.available?
-   `${metadata.coverage.toLocaleString('vi-VN')} ảnh có mô tả`:
-   metadata?.error?'Chưa tải được metadata. Tìm kiếm đang dùng CLIP.':'';
-  $('metadataInfo').title=metadata?.error||'';
+  const modes=$('searchMode');
+  const hasSiglip=!!status.siglip2?.available;
+  modes.querySelector('[value="siglip2_hybrid"]').disabled=!hasSiglip||!metadata?.available;
+  modes.querySelector('[value="siglip2"]').disabled=!hasSiglip;
+  modes.querySelector('[value="hybrid"]').disabled=!metadata?.available;
+  if(firstLoad||modes.selectedOptions[0]?.disabled)
+   modes.value=status.default_search_mode||(metadata?.available?'hybrid':'clip');
+  const info=metadata?.available?`${metadata.coverage.toLocaleString('vi-VN')} ảnh có mô tả`:
+   metadata?.error?'Chưa tải được metadata.':'';
+  $('metadataInfo').textContent=[info,status.siglip2?.error?'SigLIP 2 chưa sẵn sàng. Đang dùng CLIP.':''].filter(Boolean).join(' · ');
+  $('metadataInfo').title=[metadata?.error,status.siglip2?.error].filter(Boolean).join(' · ');
   await refreshSession();
   if(state.session.logged_in){
    await reloadEvaluations();
@@ -255,6 +384,25 @@ $('searchMode').onchange=()=>{
 document.querySelectorAll('[data-query]').forEach(b=>b.onclick=()=>{$('query').value=b.dataset.query;search();});
 $('browse').onclick=()=>{$('query').value='';search();};$('refresh').onclick=initialize;
 $('closeDialog').onclick=()=>$('imageDialog').close();
+$('imageDialog').onclose=resetFrameReview;
+for(const slot of ['A','B']){
+ $(`pin${slot}`).onclick=()=>changeComparisonSlot(slot,state.selected);
+ $(`remove${slot}`).onclick=()=>changeComparisonSlot(slot,null);
+}
+$('openComparison').onclick=showComparison;
+$('compareFromImage').onclick=showComparison;
+$('closeComparison').onclick=()=>$('comparisonDialog').close();
+$('frameReviewForm').onsubmit=event=>{event.preventDefault();reviewFrame('ollama');};
+$('frameReviewPaid').onclick=()=>reviewFrame('gemini');
+$('frameReviewHint').oninput=resetFrameReview;
+$('frameReviewKind').onchange=resetFrameReview;
+$('useFrameAnswer').onclick=()=>{
+ if(state.task?.kind!=='QA'||!state.frameReviewAnswer)return;
+ $('qaAnswer').value=state.frameReviewAnswer;
+ $('imageDialog').close();
+ updateSubmit();
+ $('qaAnswer').focus();
+};
 $('similarButton').onclick=()=>{const key=state.selected.key;$('imageDialog').close();search(key);};
 $('mode').onchange=()=>{const real=$('mode').value==='real';$('credentials').hidden=!real;$('connect').textContent=real?'Đăng nhập DRES thật':'Kết nối luyện local';};
 $('loginForm').onsubmit=async e=>{e.preventDefault();busy($('connect'),true);
@@ -305,6 +453,7 @@ async function confirmSubmission(kind, value){
   const note=real?'Nộp sai có thể bị trừ điểm.':'Không gửi lên máy chủ DRES.';
   if(!confirm(`${title}\n${state.task.task.name||kind}\n\n${answer}\n\n${note}`))return;
   attempted=true;
+  if(isQa)resetAutoPreview();
   resultBox.textContent='Đang gửi…';
   delete resultBox.dataset.verdict;
   const result=await api(isQa?'/api/dres/submit-text':'/api/dres/submit',{
@@ -332,7 +481,14 @@ async function confirmSubmission(kind, value){
 }
 $('submitButton').onclick=()=>confirmSubmission('KIS',state.selected);
 $('toggleAuto').onclick=toggleAuto;
-$('autoHint').oninput=()=>resetAutoPreview();
+$('autoHint').oninput=()=>{
+ resetAutoPreview();
+ if(state.task?.kind==='QA'&&$('qaAnswer').value===state.qaSuggested){
+  $('qaAnswer').value='';
+  state.qaSuggested='';
+  updateSubmit();
+ }
+};
 $('autoForm').onsubmit=runAuto;
 $('qaAnswer').oninput=updateSubmit;
 $('qaForm').onsubmit=event=>{

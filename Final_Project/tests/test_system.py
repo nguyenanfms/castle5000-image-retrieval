@@ -1,10 +1,13 @@
 import contextlib
+import base64
 import io
 import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -13,7 +16,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from castle.app import create_app
-from castle.auto_answer import AutoAnswer, Decision
+from castle.auto_answer import AutoAnswer, AutoAnswerError, Decision
 from castle.catalog import scan, to_item_name
 from castle.config import Config
 from castle.dres import DresGateway, DresError
@@ -89,6 +92,80 @@ class SystemTest(unittest.TestCase):
         idx = self.index()
         rec = next(r for r in idx.records if r["filename"] == "08_11.jpg")
         self.assertEqual(idx.search(image_key=rec["key"], k=1)[0]["key"], rec["key"])
+
+    def test_frame_review_local_is_one_image_and_does_not_submit(self):
+        idx = self.index()
+        rec = next(r for r in idx.records if r["filename"] == "08_10.jpg")
+        calls = []
+        answers = iter(("green", "Không thể xác định số người.", "Không"))
+
+        def local(request):
+            calls.append(request)
+            self.assertEqual(str(request.url), "http://127.0.0.1:11434/api/chat")
+            body = json.loads(request.content)
+            self.assertEqual(body["model"], "qwen3-vl:4b-instruct")
+            self.assertEqual(len(body["messages"][0]["images"]), 1)
+            data = base64.b64decode(body["messages"][0]["images"][0])
+            with Image.open(io.BytesIO(data)) as image:
+                r, g, b = image.getpixel((10, 10))
+                self.assertGreater(g, max(r, b))
+            verdict = {"status": "supported", "evidence": "Green image", "answer": next(answers)}
+            return httpx.Response(200, json={"message": {"content": json.dumps(verdict)}})
+
+        def factory(cfg, **settings):
+            service = AutoAnswer(cfg, **settings)
+            service.close()
+            service.client = httpx.Client(base_url="http://127.0.0.1:11434/", transport=httpx.MockTransport(local))
+            return service
+
+        app = create_app(self.cfg, index_factory=lambda _: idx, review_answer_factory=factory, enable_hint_pipeline=False)
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "fixture-key"}, clear=True), TestClient(app) as c:
+            status = c.get("/api/status").json()
+            self.assertFalse(status["hint_pipeline"])
+            self.assertEqual(status["frame_review"], {"ollama": "qwen3-vl:4b-instruct"})
+            body = {"key": rec["key"], "kind": "QA", "hint": "What color is the picture?"}
+            self.assertEqual(c.post("/api/image/review", json={**body, "provider": "gemini"}).status_code, 403)
+            self.assertEqual(c.post("/api/image/review", json={**body, "key": "missing"}).status_code, 404)
+            self.assertEqual(c.post("/api/image/review", json={**body, "hint": " "}).status_code, 422)
+            c.post("/api/dres/login", json={"mode": "mock"}).raise_for_status()
+            self.assertEqual(c.post("/api/dres/auto/mode", json={"evaluation": "local-practice", "enabled": True}).status_code, 403)
+            result = c.post("/api/image/review", json=body).raise_for_status().json()
+            self.assertEqual((result["key"], result["status"], result["answer"]), (rec["key"], "supported", "green"))
+            missing = c.post("/api/image/review", json={**body, "hint": "Có bao nhiêu người?"}).raise_for_status().json()
+            self.assertEqual((missing["status"], missing["answer"]), ("unclear", ""))
+            negative = c.post("/api/image/review", json={**body, "hint": "Ảnh có màu đỏ không?"}).raise_for_status().json()
+            self.assertEqual((negative["status"], negative["answer"]), ("supported", "Không"))
+            pair = c.post("/api/image/review", json={**body, "hint": "Ảnh A nhiều hơn ảnh B bao nhiêu người?"})
+            self.assertEqual((pair.json()["status"], pair.json()["answer"]), ("unclear", ""))
+            self.assertIn("hai ảnh", pair.json()["evidence"])
+            self.assertEqual(c.get("/api/dres/status").json()["history"], [])
+        self.assertEqual(len(calls), 3)
+
+    def test_paid_frame_review_does_not_retry_or_fall_back(self):
+        idx = self.index()
+        calls = []
+
+        def unavailable(request):
+            calls.append(request)
+            body = json.loads(request.content)
+            self.assertEqual(sum("inlineData" in p for p in body["contents"][0]["parts"]), 1)
+            return httpx.Response(503)
+
+        def factory(cfg, **settings):
+            service = AutoAnswer(cfg, **settings)
+            service.close()
+            service.client = httpx.Client(base_url="https://generativelanguage.googleapis.com/",
+                                          transport=httpx.MockTransport(unavailable))
+            return service
+
+        app = create_app(self.cfg, index_factory=lambda _: idx, review_answer_factory=factory, enable_hint_pipeline=False)
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "fixture-key", "CASTLE_ENABLE_PAID_REVIEW": "1"},
+                        clear=True), TestClient(app) as c:
+            self.assertEqual(c.get("/api/status").json()["frame_review"]["gemini"], "gemini-4-hydrogen")
+            body = {"key": idx.records[0]["key"], "kind": "KIS", "hint": "Red frame", "provider": "gemini"}
+            self.assertEqual(c.post("/api/image/review", json=body).status_code, 503)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("gemini-4-hydrogen", calls[0].url.path)
 
     def test_resume_reuses_features(self):
         FakeEncoder.calls = 0
@@ -169,6 +246,85 @@ class SystemTest(unittest.TestCase):
             self.assertFalse(c.get('/api/status').json()["ready"])
             self.assertEqual(c.post('/api/search',json={}).status_code,503)
 
+    def test_siglip_default_search_preserves_clip_and_image_identity(self):
+        idx = self.index()
+        self.cfg.siglip2_dir = self.root / "siglip2"
+        vectors = {"08_2.jpg": (0, 1), "08_10.jpg": (1, 0), "08_11.jpg": (-1, 0)}
+        idx.metadata_matcher = SimpleNamespace(coverage=3, bonus=lambda query, scores, weight: np.zeros_like(scores))
+        siglip = SimpleNamespace(
+            device="cpu", encoder=None, generation="siglip2-fixture",
+            matrix=np.asarray([vectors[r["filename"]] for r in idx.records], dtype=np.float32),
+            text=lambda query: np.asarray([1, 0], dtype=np.float32),
+            release=lambda: None,
+        )
+        with patch("castle.index.SiglipRetrieval", return_value=siglip), TestClient(
+                create_app(self.cfg, index_factory=lambda cfg: idx)) as client:
+            status = client.get("/api/status").json()
+            self.assertEqual(status["default_search_mode"], "siglip2_hybrid")
+            self.assertEqual(status["model"]["pretrained"], "webli")
+            result = client.post("/api/search", json={"query": "red", "k": 1}).raise_for_status().json()
+            self.assertEqual(result["search_mode"], "siglip2_hybrid")
+            self.assertEqual(result["results"][0]["filename"], "08_10.jpg")
+            key = result["results"][0]["key"]
+            similar = client.post("/api/search", json={"image_key": key, "k": 1}).raise_for_status().json()
+            self.assertEqual((similar["search_mode"], similar["results"][0]["key"]), ("siglip2", key))
+            fallback = client.post("/api/search", json={"query": "red", "k": 1, "mode": "hybrid"})
+            self.assertEqual(fallback.raise_for_status().json()["results"][0]["filename"], "08_2.jpg")
+            journal = self.cfg.artifacts_dir / status["search_log"]
+            event = json.loads(journal.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual((event["search_mode"], event["index_generation"]), ("siglip2_hybrid", "siglip2-fixture"))
+
+    def test_missing_siglip_assets_keep_clip_ready(self):
+        idx = self.index()
+        self.cfg.siglip2_dir = self.root / "missing"
+        with TestClient(create_app(self.cfg, index_factory=lambda cfg: idx)) as client:
+            status = client.get("/api/status").json()
+            self.assertTrue(status["ready"])
+            self.assertFalse(status["siglip2"]["available"])
+            self.assertIn("Missing SigLIP 2 asset", status["siglip2"]["error"])
+            result = client.post("/api/search", json={"query": "red", "mode": "siglip2_hybrid"})
+            self.assertEqual(result.raise_for_status().json()["search_mode"], "clip")
+
+    def test_search_journal_records_rank_and_current_task_without_credentials(self):
+        self.build()
+        app = create_app(self.cfg, index_factory=lambda cfg: SearchIndex(cfg, FakeEncoder))
+        with TestClient(app) as client:
+            path = self.cfg.artifacts_dir / client.get("/api/status").json()["search_log"]
+            client.post("/api/search", json={}).raise_for_status()
+            self.assertFalse(path.exists())
+            client.post("/api/dres/login", json={"mode": "mock", "username": "private-name",
+                                                 "password": "private-password"}).raise_for_status()
+            client.post("/api/dres/select", json={"evaluation": "local-practice"}).raise_for_status()
+            task = client.get("/api/dres/task").raise_for_status().json()
+            search = client.post("/api/search", json={"query": "green", "k": 2,
+                                 "task_ref": task["ref"]}).raise_for_status().json()
+            self.assertTrue(search["task_logged"])
+            client.post("/api/dres/select", json={"evaluation": "local-practice-qa"}).raise_for_status()
+            image_search = client.post("/api/search", json={"image_key": search["results"][0]["key"],
+                                       "task_ref": task["ref"]}).raise_for_status().json()
+            self.assertFalse(image_search["task_logged"])
+            raw = path.read_text(encoding="utf-8")
+            self.assertNotIn("private-", raw)
+            self.assertNotIn(client.cookies["castle_session"], raw)
+            text_event, image_event = [json.loads(line) for line in raw.splitlines()]
+            self.assertEqual(text_event["task_id"], "local-practice")
+            self.assertEqual(text_event["search_id"], search["search_id"])
+            self.assertEqual(text_event["task_ref"], task["ref"])
+            self.assertEqual([row["rank"] for row in text_event["results"]], [1, 2])
+            self.assertEqual([row["key"] for row in text_event["results"]],
+                             [row["key"] for row in search["results"]])
+            self.assertEqual(image_event["type"], "image")
+            self.assertNotIn("task_ref", image_event)
+
+    def test_search_survives_unavailable_log_directory(self):
+        self.build()
+        (self.cfg.artifacts_dir / "search_logs").write_text("an obstructing file", encoding="utf-8")
+        app = create_app(self.cfg, index_factory=lambda cfg: SearchIndex(cfg, FakeEncoder))
+        with TestClient(app) as client, self.assertLogs("castle.search_log", level="ERROR"):
+            response = client.post("/api/search", json={"query": "green", "k": 1}).raise_for_status().json()
+            self.assertIsNone(response["search_id"])
+            self.assertEqual(response["results"][0]["filename"], "08_10.jpg")
+
     def test_hybrid_search_uses_metadata_and_preserves_filters_and_image_search(self):
         self.build()
 
@@ -184,6 +340,7 @@ class SystemTest(unittest.TestCase):
 
         class Answerer:
             provider = "fixture"
+            kis_verification = "caption"
 
             def close(self):
                 pass
@@ -194,8 +351,9 @@ class SystemTest(unittest.TestCase):
             def verify(self, kind, hint, records):
                 return Decision(records[0], "Fixture evidence.", "")
 
+        answerer = Answerer()
         app = create_app(self.cfg, index_factory=lambda cfg: SearchIndex(cfg, FakeEncoder),
-                         auto_answer_factory=lambda cfg: Answerer())
+                         auto_answer_factory=lambda cfg: answerer, enable_hint_pipeline=True)
         with patch("castle.index.load_metadata_matcher", side_effect=lambda cfg, records: Matcher(records)):
             with TestClient(app) as c:
                 self.assertEqual(c.get("/api/status").json()["metadata"]["coverage"], 3)
@@ -218,6 +376,23 @@ class SystemTest(unittest.TestCase):
                                   ).raise_for_status().json()
                 self.assertEqual(prepared["search_mode"], "hybrid")
                 self.assertEqual(prepared["preview"]["evidence"]["filename"], "08_11.jpg")
+                answerer.kis_verification = "checklist"
+                suggested = c.post("/api/dres/auto/prepare", json={"task_ref": ref, "hint": "red", "mode": "hybrid"}
+                                   ).raise_for_status().json()
+                self.assertIsNone(suggested["ticket"])
+                self.assertEqual(suggested["preview"]["evidence"]["filename"], "08_11.jpg")
+                self.assertEqual(c.post("/api/dres/auto/commit", json={"ticket": prepared["ticket"]}).status_code, 409)
+                self.assertEqual(c.get("/api/dres/status").json()["history"], [])
+
+    def test_test_cards_are_filtered_from_search_even_in_clip_mode(self):
+        self.build()
+        self.cfg.filter_test_cards = True
+        with patch("castle.index.load_metadata_matcher") as matcher:
+            matcher.return_value.test_card_filenames = frozenset({"08_2.jpg"})
+            index = SearchIndex(self.cfg, FakeEncoder)
+            for query in ("", "red"):
+                self.assertEqual({row["filename"] for row in index.search(query)}, {"08_10.jpg", "08_11.jpg"})
+            self.assertEqual(len(index.records), 3)
 
     def test_missing_partner_checkout_falls_back_to_clip(self):
         self.build()
@@ -240,7 +415,7 @@ class SystemTest(unittest.TestCase):
             self.assertEqual(request.headers["x-goog-api-key"], "fixture-key")
             payload = json.loads(request.content)
             config = payload["generationConfig"]
-            self.assertEqual(config["thinkingConfig"], {"thinkingLevel": "HIGH"})
+            self.assertEqual(config["thinkingConfig"], {"thinkingLevel": "LOW"})
             self.assertEqual(config["responseMimeType"], "application/json")
             self.assertNotIn("maxOutputTokens", config)
             self.assertNotIn("temperature", config)
@@ -257,9 +432,10 @@ class SystemTest(unittest.TestCase):
             requests.append(schema)
             return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(parsed)}]}}]})
 
-        with patch.dict("os.environ", {"CASTLE_AUTO_PROVIDER": "gemini", "GEMINI_API_KEY": "fixture-key",
-                                       "CASTLE_GEMINI_MODEL": "gemini-4-hydrogen"}):
+        with patch.dict("os.environ", {"GEMINI_API_KEY": " fixture-key "}, clear=True):
             answerer = AutoAnswer(self.cfg)
+        self.assertEqual((answerer.provider, answerer.model), ("gemini", "gemini-4-hydrogen"))
+        self.assertEqual(answerer.kis_verification, "checklist")
         answerer.close()
         answerer.client = httpx.Client(base_url="https://generativelanguage.googleapis.com/",
                                        transport=httpx.MockTransport(provider))
@@ -269,39 +445,74 @@ class SystemTest(unittest.TestCase):
         self.assertEqual(answerer.verify("QA", "What color is the object?", [red]).answer, "red")
         self.assertEqual(requests, ["RetrievalQuery", "ImageVerdict"])
 
-    def test_auto_api_retrieves_and_sends_kis_qa_once(self):
+    def test_gemini_fallback_switches_models_once_for_transient_errors(self):
+        attempts = []
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "fixture-key"}, clear=True):
+            answerer = AutoAnswer(self.cfg)
+        answerer.close()
+
+        def provider(request):
+            config = json.loads(request.content)["generationConfig"]
+            attempts.append((request.url.path, config["thinkingConfig"]["thinkingLevel"]))
+            if len(attempts) == 1:
+                return httpx.Response(503)
+            if len(attempts) == 3:
+                return httpx.Response(401)
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"query":"red"}'}]}}]})
+
+        answerer.client = httpx.Client(base_url="https://generativelanguage.googleapis.com/",
+                                       transport=httpx.MockTransport(provider))
+        self.addCleanup(answerer.close)
+        self.assertEqual(answerer.search_query("QA", "color?"), "red")
+        self.assertEqual(attempts, [("/v1beta/models/gemini-4-hydrogen:generateContent", "LOW"),
+                                    ("/v1beta/models/gemini-3.5-flash-lite:generateContent", "MINIMAL")])
+        with self.assertRaisesRegex(AutoAnswerError, "HTTP 401"):
+            answerer.search_query("QA", "color?")
+        self.assertEqual(len(attempts), 3)
+
+    def test_auto_api_sends_caption_kis_and_only_suggests_qa(self):
         self.build()
 
         def provider(request):
             body = json.loads(request.content)
-            schema = body["format"]["title"]
+            schema = body["generationConfig"]["responseJsonSchema"]["title"]
+            parts = body["contents"][0]["parts"]
+            prompt = parts[0]["text"]
+            image_count = sum("inlineData" in part for part in parts)
             if schema == "SceneObservation":
-                self.assertEqual(len(body["messages"][0]["images"]), 1)
-                self.assertNotIn("màu đỏ", body["messages"][0]["content"])
+                self.assertEqual(image_count, 1)
+                self.assertNotIn("màu đỏ", prompt)
                 answer = {"observation": "A red image."}
             elif schema == "EvidenceMatch":
-                prompt = body["messages"][0]["content"]
                 answer = {"matches": not any(clue in prompt for clue in ("wrong action", "unclear"))}
-            elif body["messages"][0].get("images"):
-                self.assertIn(len(body["messages"][0]["images"]), (2, 3))
+            elif image_count:
+                self.assertIn(image_count, (2, 3))
+                if "verify outage" in prompt:
+                    return httpx.Response(503)
+                if "màu đỏ" in prompt and "Answer the question" in prompt and "gemini-4-hydrogen" in request.url.path:
+                    return httpx.Response(503)
                 answer = {"image": 1, "observation": "Ảnh đầu màu đỏ.", "answer": "  đỏ  "}
-                if "unclear" in body["messages"][0]["content"]:
+                if "unclear" in prompt:
                     answer = {"image": 0, "observation": "", "answer": ""}
             else:
                 answer = {"query": "red"}
-            return httpx.Response(200, json={"message": {"content": json.dumps(answer)}})
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]})
 
         def answerer_factory(cfg):
-            answerer = AutoAnswer(cfg)
+            with patch.dict("os.environ", {"GEMINI_API_KEY": "fixture-key", "CASTLE_KIS_VERIFY": "caption"}, clear=True):
+                answerer = AutoAnswer(cfg)
             answerer.close()
-            answerer.provider = "ollama"
-            answerer.client = httpx.Client(base_url="http://127.0.0.1:11434/",
+            answerer.client = httpx.Client(base_url="https://generativelanguage.googleapis.com/",
                                            transport=httpx.MockTransport(provider))
             return answerer
 
         app = create_app(self.cfg, index_factory=lambda cfg: SearchIndex(cfg, FakeEncoder),
-                         auto_answer_factory=answerer_factory)
+                         auto_answer_factory=answerer_factory, enable_hint_pipeline=True)
         with TestClient(app) as c:
+            status = c.get("/api/status").raise_for_status().json()
+            self.assertEqual((status["auto_provider"], status["auto_model"]), ("gemini", "gemini-4-hydrogen"))
+            self.assertEqual(status["auto_thinking"], "LOW")
+            self.assertEqual(status["auto_fallback_model"], "gemini-3.5-flash-lite")
             c.post("/api/dres/login", json={"mode": "mock"}).raise_for_status()
             for evaluation, kind in (("local-practice", "KIS"), ("local-practice-qa", "QA")):
                 c.post("/api/dres/select", json={"evaluation": evaluation}).raise_for_status()
@@ -313,20 +524,63 @@ class SystemTest(unittest.TestCase):
 
                 self.assertEqual(prepare("red").status_code, 409)
                 c.post("/api/dres/auto/mode", json={"enabled": True, "evaluation": evaluation}).raise_for_status()
+                outage = prepare("verify outage").raise_for_status().json()
+                self.assertTrue(outage["results"])
+                self.assertIn("HTTP 503", outage["verification_error"])
+                self.assertIsNone(outage["ticket"])
+                self.assertIsNone(outage["preview"])
                 self.assertIsNone(prepare("unclear").raise_for_status().json()["ticket"])
                 if kind == "KIS":
                     self.assertIsNone(prepare("wrong action").raise_for_status().json()["ticket"])
                 old = prepare("red").raise_for_status().json()
                 current = prepare("màu đỏ").raise_for_status().json()
-                self.assertEqual(c.post("/api/dres/auto/commit", json={"ticket": old["ticket"]}).status_code, 409)
-                entry = c.post("/api/dres/auto/commit", json={"ticket": current["ticket"]}).raise_for_status().json()
-                self.assertEqual((entry["kind"], entry["verdict"], entry["automatic"]), (kind, "MOCK_ACCEPTED", True))
-                self.assertEqual(entry["evidence_item"], "day1_Kitchen_08_2")
-                if kind == "QA":
+                if kind == "KIS":
+                    self.assertEqual(c.post("/api/dres/auto/commit", json={"ticket": old["ticket"]}).status_code, 409)
+                    entry = c.post("/api/dres/auto/commit", json={"ticket": current["ticket"]}).raise_for_status().json()
+                    self.assertEqual((entry["kind"], entry["verdict"], entry["automatic"]), (kind, "MOCK_ACCEPTED", True))
+                    self.assertEqual(entry["evidence_item"], "day1_Kitchen_08_2")
+                    self.assertEqual(c.post("/api/dres/auto/commit", json={"ticket": current["ticket"]}).status_code, 409)
+                else:
+                    self.assertIsNone(old["ticket"])
+                    self.assertIsNone(current["ticket"])
+                    self.assertEqual(current["preview"]["answer"], "đỏ")
+                    self.assertEqual(current["preview"]["models"], ["gemini-3.5-flash-lite"])
+                    self.assertTrue(current["preview"]["used_fallback"])
+                    self.assertEqual(len(c.get("/api/dres/status").json()["history"]), 1)
+                    entry = c.post("/api/dres/submit-text", json={"text": "đỏ", "confirmed": True,
+                                                                  "task_ref": ref}).raise_for_status().json()
                     self.assertEqual(entry["text"], "đỏ")
-                self.assertEqual(c.post("/api/dres/auto/commit", json={"ticket": current["ticket"]}).status_code, 409)
+                    self.assertFalse(entry.get("automatic", False))
                 self.assertEqual(prepare("another hint").status_code, 409)
             self.assertEqual(len(c.get("/api/dres/status").json()["history"]), 2)
+
+    def test_default_kis_returns_a_preview_for_manual_confirmation(self):
+        self.build()
+
+        class Answerer(AutoAnswer):
+            def search_query(self, kind, hint):
+                return "red"
+
+            def verify(self, kind, hint, candidates):
+                return Decision(candidates[0], "A red image.", "")
+
+        def answerer_factory(cfg):
+            with patch.dict("os.environ", {}, clear=True):
+                return Answerer(cfg)
+
+        app = create_app(self.cfg, index_factory=lambda cfg: SearchIndex(cfg, FakeEncoder),
+                         auto_answer_factory=answerer_factory, enable_hint_pipeline=True)
+        with TestClient(app) as client:
+            self.assertEqual(client.get("/api/status").json()["kis_verification"], "checklist")
+            client.post("/api/dres/login", json={"mode": "mock"}).raise_for_status()
+            evaluation = "local-practice"
+            client.post("/api/dres/select", json={"evaluation": evaluation}).raise_for_status()
+            client.post("/api/dres/auto/mode", json={"evaluation": evaluation, "enabled": True}).raise_for_status()
+            ref = client.get("/api/dres/task").raise_for_status().json()["ref"]
+            preview = client.post("/api/dres/auto/prepare", json={"task_ref": ref, "hint": "red"}).raise_for_status().json()
+            self.assertEqual(preview["preview"]["answer"], "day1_Kitchen_08_2")
+            self.assertIsNone(preview["ticket"])
+            self.assertEqual(client.get("/api/dres/status").json()["history"], [])
 
     def test_kis_rechecks_vision_choice_against_first_retrieval_candidate(self):
         records = [{"key": str(number)} for number in range(3)]
@@ -347,6 +601,81 @@ class SystemTest(unittest.TestCase):
         result = answerer.verify("KIS", "clue", records)
         self.assertIs(result.record, records[0])
         self.assertEqual(seen, [records, [records[0], records[2]]])
+
+    def test_checklist_requires_visible_evidence_for_every_condition(self):
+        record = next(record for record in scan(self.cfg) if record["filename"] == "08_2.jpg")
+        fixtures = []
+
+        def provider(request):
+            body = json.loads(request.content)
+            schema = body["generationConfig"]["responseJsonSchema"]["title"]
+            payload = fixtures.pop(0)
+            self.assertEqual(schema, payload[0])
+            self.assertEqual(any("inlineData" in part for part in body["contents"][0]["parts"]),
+                             schema == "KisChecklistResult")
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(payload[1])}]}}]})
+
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "fixture-key", "CASTLE_KIS_VERIFY": "checklist"}, clear=True):
+            answerer = AutoAnswer(self.cfg)
+        answerer.close()
+        answerer.client = httpx.Client(base_url="https://generativelanguage.googleapis.com/",
+                                       transport=httpx.MockTransport(provider))
+        self.addCleanup(answerer.close)
+        present = {"status": "present", "evidence": "red surface"}
+        for checks in ([present, present], [present], [present, {"status": "unclear", "evidence": ""}],
+                       [present, {"status": "contradicted", "evidence": "green"}],
+                       [present, {"status": "present", "evidence": " "}]):
+            fixtures.extend([("KisChecklist", {"conditions": ["red", "square"]}),
+                             ("KisChecklistResult", {"checks": checks})])
+            result = answerer._confirm_kis("red square", record)
+            self.assertEqual(result is not None, checks == [present, present])
+            self.assertFalse(fixtures)
+        fixtures.append(("KisChecklist", {"conditions": []}))
+        self.assertIsNone(answerer._confirm_kis("a kitchen", record))
+        self.assertFalse(fixtures)
+
+    def test_automatic_hint_deadline_rejects_late_evidence_and_allows_next_hint(self):
+        self.build()
+        self.cfg.auto_budget_seconds = 0.25
+        release = Event()
+        entered = Event()
+
+        class Answerer:
+            provider = "fixture"
+
+            def close(self):
+                pass
+
+            def search_query(self, kind, hint):
+                return "red"
+
+            def verify(self, kind, hint, candidates):
+                if hint == "slow":
+                    entered.set()
+                    release.wait(3)
+                return Decision(candidates[0], "fixture", "")
+
+        app = create_app(self.cfg, index_factory=lambda cfg: SearchIndex(cfg, FakeEncoder),
+                         auto_answer_factory=lambda cfg: Answerer(), enable_hint_pipeline=True)
+        with TestClient(app) as client:
+            client.post("/api/dres/login", json={"mode": "mock"}).raise_for_status()
+            client.post("/api/dres/select", json={"evaluation": "local-practice"}).raise_for_status()
+            client.post("/api/dres/auto/mode", json={"evaluation": "local-practice", "enabled": True}).raise_for_status()
+            ref = client.get("/api/dres/task").raise_for_status().json()["ref"]
+            try:
+                timed_out = client.post("/api/dres/auto/prepare", json={"task_ref": ref, "hint": "slow"}
+                                        ).raise_for_status().json()
+                self.assertTrue(timed_out["results"])
+                self.assertIsNone(timed_out["ticket"])
+                self.assertIsNone(timed_out["preview"])
+                self.assertTrue(timed_out["verification_error"])
+                self.assertTrue(entered.is_set())
+                self.assertIsNone(next(iter(app.state.gateway.sessions.values())).auto_draft)
+            finally:
+                release.set()
+            next_hint = client.post("/api/dres/auto/prepare", json={"task_ref": ref, "hint": "next"}).raise_for_status()
+            result = client.post("/api/dres/auto/commit", json={"ticket": next_hint.json()["ticket"]})
+            self.assertEqual(result.raise_for_status().json()["verdict"], "MOCK_ACCEPTED")
 
     def test_mock_qa_requires_confirmation_and_records_trimmed_text_without_index(self):
         with TestClient(create_app(self.cfg)) as c:
@@ -518,7 +847,7 @@ class SystemTest(unittest.TestCase):
             gateway.commit_auto(session, ticket)
         self.assertFalse(any('/submit/' in r.url.path for r in self.requests))
 
-    def test_automatic_and_manual_race_sends_only_one_qa(self):
+    def test_qa_draft_cannot_submit_alongside_manual_qa(self):
         gateway, session, record = self.gateway(response_code=202, kind="QA")
         ref = gateway.task_status(session)["ref"]
         gateway.set_auto(session, "run", True)
@@ -534,16 +863,16 @@ class SystemTest(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as workers:
             automatic = workers.submit(attempt, lambda: gateway.commit_auto(session, ticket))
             manual = workers.submit(attempt, lambda: gateway.submit_text(session, "xanh", ref))
-            self.assertCountEqual([automatic.result(), manual.result()], ["INDETERMINATE", 409])
+        self.assertEqual((automatic.result(), manual.result()), (409, "INDETERMINATE"))
         self.assertEqual(sum('/submit/' in r.url.path for r in self.requests), 1)
         self.assertEqual(len(session.history), 1)
 
     def test_automatic_timeout_stays_unknown_and_stops_next_hint(self):
-        gateway, session, record = self.gateway(timeout=True, kind="QA")
+        gateway, session, record = self.gateway(timeout=True)
         ref = gateway.task_status(session)["ref"]
         gateway.set_auto(session, "run", True)
         ticket, kind = gateway.begin_auto(session, ref)
-        gateway.save_auto(session, ticket, ref, kind, Decision(record, "red cup", "đỏ"))
+        gateway.save_auto(session, ticket, ref, kind, Decision(record, "red cup", ""))
         with self.assertRaises(DresError) as timeout:
             gateway.commit_auto(session, ticket)
         self.assertEqual(timeout.exception.status, 504)
@@ -551,7 +880,8 @@ class SystemTest(unittest.TestCase):
         with self.assertRaises(DresError):
             gateway.begin_auto(session, ref)
         posts = [json.loads(r.content) for r in self.requests if '/submit/' in r.url.path]
-        self.assertEqual(posts, [{"answerSets": [{"answers": [{"text": "đỏ"}]}]}])
+        self.assertEqual(posts, [{"answerSets": [{"answers": [{"mediaItemName": record["item_name"],
+                                                                "mediaItemCollectionName": "castle5000"}]}]}])
 
 
 if __name__=='__main__':

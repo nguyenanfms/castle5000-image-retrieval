@@ -54,6 +54,7 @@ class Session:
     auto_ticket: str = ""
     auto_draft: tuple | None = None
     auto_sent: set = field(default_factory=set)
+    search_task: dict | None = None
 
 
 class DresGateway:
@@ -140,6 +141,7 @@ class DresGateway:
                 session.auto_enabled = False
                 session.auto_ticket = ""
                 session.auto_draft = None
+                session.search_task = None
             session.evaluation = evaluation
 
     def set_auto(self, session, evaluation, enabled):
@@ -151,21 +153,25 @@ class DresGateway:
             session.auto_draft = None
             return enabled
 
-    def begin_auto(self, session, expected_task):
+    def begin_auto(self, session, expected_task, *, deadline=None):
         with session.lock:
             if not session.auto_enabled:
                 raise DresError("Chưa bật tự nộp cho buổi thi này.", 409)
             task = self.task_status(session)
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("Hint expired before a task could be checked")
             self._check_auto_task(session, task, expected_task)
             session.auto_ticket = secrets.token_urlsafe(24)
             session.auto_draft = None
             return session.auto_ticket, task["kind"]
 
-    def save_auto(self, session, ticket, expected_task, kind, decision):
+    def save_auto(self, session, ticket, expected_task, kind, decision, *, deadline=None):
         with session.lock:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("Hint evidence expired before it could be saved")
             if not session.auto_enabled or session.auto_ticket != ticket:
                 raise DresError("Gợi ý đã đổi hoặc tự nộp đã tắt.", 409)
-            if decision is not None:
+            if decision is not None and kind == "KIS":
                 session.auto_draft = (expected_task, kind, decision)
 
     def commit_auto(self, session, ticket):
@@ -175,9 +181,9 @@ class DresGateway:
             expected_task, kind, decision = session.auto_draft
             session.auto_ticket = ""
             session.auto_draft = None
-            if kind == "KIS":
-                return self.submit(session, decision.record, expected_task, automatic=decision)
-            return self.submit_text(session, decision.answer, expected_task, automatic=decision)
+            if kind != "KIS":
+                raise DresError("QA cần người thi xác nhận và nộp.", 409)
+            return self.submit(session, decision.record, expected_task, automatic=decision)
 
     @staticmethod
     def _check_auto_task(session, task, expected_task):
@@ -203,8 +209,24 @@ class DresGateway:
     def task_status(self, session):
         with session.lock:
             task = self.task(session)
-            return {"task": task, "kind": task_kind(task) if task else None,
-                    "ref": task_ref(session.evaluation, task) if task else None}
+            kind = task_kind(task) if task else None
+            ref = task_ref(session.evaluation, task) if task else None
+            session.search_task = {
+                "evaluation": session.evaluation, "task_ref": ref, "task_kind": kind,
+                "task_id": task["taskId"] if task.get("taskId") is not None else task.get("id"),
+                "task_name": task.get("name"),
+            } if ref else None
+            return {"task": task, "kind": kind, "ref": ref}
+
+    @staticmethod
+    def search_context(session, expected_task):
+        if session is None:
+            return {"mode": "local", "evaluation": ""}
+        evaluation = session.evaluation
+        task = session.search_task
+        if task and task["evaluation"] == evaluation and task["task_ref"] == expected_task:
+            return {"mode": session.mode, **task}
+        return {"mode": session.mode, "evaluation": evaluation}
 
     def submit(self, session, record, expected_task=None, *, automatic=None):
         if not record["item_name"]:
@@ -215,13 +237,13 @@ class DresGateway:
         entry = {"item_name": record["item_name"], "filename": record["filename"]}
         return self._submit(session, "KIS", answer, record["item_name"], entry, expected_task, automatic)
 
-    def submit_text(self, session, text, expected_task, *, automatic=None):
+    def submit_text(self, session, text, expected_task):
         text = text.strip()
         if not text:
             raise DresError("Nhập đáp án trước khi nộp.")
         if not expected_task:
             raise DresError("Cập nhật task QA trước khi nộp.", 409)
-        return self._submit(session, "QA", {"text": text}, text, {"text": text}, expected_task, automatic)
+        return self._submit(session, "QA", {"text": text}, text, {"text": text}, expected_task, automatic=None)
 
     def _submit(self, session, kind, answer, value, details, expected_task, automatic):
         with session.lock:

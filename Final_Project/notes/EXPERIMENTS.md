@@ -1,5 +1,7 @@
 # Thực nghiệm
 
+Kết quả mới nhất cho toàn trình Paid, xếp lại top 100 và checklist Hydrogen nằm trong [Thực nghiệm Castle5000](../EXPERIMENTS_VI.md#độ-trễ-toàn-trình-với-hydrogen). Hướng dẫn mở app và xác nhận KIS/QA nằm trong [README vận hành](../README_VI.md).
+
 ## Baseline dự kiến
 
 - OpenCLIP ViT-B-32 / laion2b_s34b_b79k, ảnh L2 float32, NumPy exact search.
@@ -64,3 +66,26 @@ Hạng frame đã gán nhãn đầu tiên theo thứ tự dev là 19, 381, 291, 
 Ba ảnh đầu của query bếp vắng người (`20_3280`, `20_3315`, `20_3335`) trông phù hợp khi xem, dù không nằm trong nhãn ban đầu. Contact sheet và report lần đo lần lượt ở `artifacts/retrieval_shortlist_examples.jpg` và `artifacts/retrieval_shortlist_dev.json`. Đây là bằng chứng cần gán nhãn thêm nhiều frame hợp lệ và xem ảnh chưa gán nhãn mà cả hai hệ thống trả về trước khi chấm. Chưa sửa nhãn từ top kết quả trong phép đo này.
 
 Bản bạn cùng nhóm tại `ca9f06d` dùng `IndexFlatIP` ở tầng CLIP và xếp lại shortlist bằng RegionCLIP. Giao diện `/search-v2/` gửi `mode=clip_region`, trả 24 ảnh, kiểm tra tối đa 100 ứng viên mặc định. API `legacy` có nhánh `rank_fused` khác, nên cần ghi mode khi so. Chưa có hai ZIP LFS trên máy để đo RegionCLIP. Dùng CLIP-only và RegionCLIP của cùng repo, cùng tập ID và mô tả toàn ảnh để đo riêng hiệu ứng rerank. Xem thêm độ bao phủ của bước CLIP tại mỗi K và đánh giá riêng câu có ràng buộc vật thể, hành động hoặc phủ định.
+
+## So sánh crop, letterbox và shortlist ngày 29/11/2026
+
+Chọn 12 ca KIS từ ảnh thật, xem hai ảnh trước và hai ảnh sau mỗi ảnh mốc rồi cố định 48 câu EN ở bốn mốc. Tập có 8 ca dev, 4 ca holdout, 7 ca có nhãn theo sự kiện và 5 ca có nhãn theo frame. Hai index dùng cùng 4.971 ảnh, checkpoint, metadata, BM25 với trọng số 0,5. Hai phép chấm giữ cả bảng màu để so cùng corpus. Mỗi ô ghi **số ca Hit@5 / số ca Hit@24**. [Bộ đề và lệnh tái lập](../evaluation/README.md#bộ-kis-theo-gợi-ý-ngày-2911)
+
+| Phương pháp | Tập | 0s | 30s | 60s | 90s | p95 trong tiến trình |
+|---|---|---:|---:|---:|---:|---:|
+| CLIP crop giữa | dev (8) | 0 / 0 | 0 / 2 | 2 / 4 | 2 / 3 | 88,51 ms |
+| CLIP crop giữa | holdout (4) | 0 / 0 | 1 / 1 | 1 / 1 | 1 / 1 | 87,66 ms |
+| CLIP crop giữa + BM25 | dev (8) | 0 / 0 | 2 / 3 | 5 / 6 | 3 / 4 | 36,37 ms |
+| CLIP crop giữa + BM25 | holdout (4) | 0 / 0 | 1 / 1 | 1 / 2 | 1 / 2 | 29,97 ms |
+| CLIP letterbox | dev (8) | 0 / 0 | 1 / 2 | 2 / 2 | 2 / 2 | 119,03 ms |
+| CLIP letterbox | holdout (4) | 0 / 0 | 0 / 1 | 1 / 1 | 0 / 1 | 156,47 ms |
+| CLIP letterbox + BM25 | dev (8) | 0 / 0 | 2 / 3 | 3 / 4 | 2 / 3 | 34,10 ms |
+| CLIP letterbox + BM25 | holdout (4) | 0 / 0 | 1 / 1 | 1 / 1 | 1 / 1 | 34,03 ms |
+
+Lượt build letterbox mất 437,49 giây, generation `fd9b22fdabcd421cb1691c26c9d8fce7`, 0 lỗi. Dùng crop giữa + BM25 cho app mặc định. Thời gian ở bảng đo sau khi nạp model, chạy tìm và xếp toàn kho trong một tiến trình. Các phép chạy hybrid có thể tái sử dụng cache câu chữ từ CLIP, nên dùng p95 để ghi hồ sơ lượt đo. [Kết quả chi tiết](../artifacts/kis_staged_benchmark.json)
+
+Ở mốc 60 giây, thêm `details` có sẵn của BM25 nâng Hit@5 dev từ **5/8 lên 6/8**, Hit@24 vẫn 6/8; holdout giữ Hit@5 **1/4**, Hit@24 **2/4**. Thêm điểm CLIP của từng cụm cho cùng Hit@5/24 như có sẵn trên cả hai tập. Chọn đa dạng tám ảnh trong top 100 bằng khoảng cách số frame cho cùng Hit@8 **5/8 dev**, **1/4 holdout**. Giữ hai cách thử trong công cụ đánh giá. [Kết quả shortlist](../artifacts/kis_staged_shortlist.json)
+
+SigLIP 2 có đường chạy trong công cụ đánh giá khi đủ index, trọng số và dependency. Lượt này tải tệp trọng số bị ngắt, tải index ZIP qua HTTP Range và Git LFS chưa hoàn thành, nên bảng chỉ gồm các cấu hình CLIP đã chạy.
+
+Lượt tiếp theo hoàn tất phép đo với index toàn ảnh SigLIP 2 lấy từ ZIP partner và text tower tại commit `fec784dabb3081a5f101fc74eefaf9d1ed08237b`. Cùng 48 gợi ý, cùng 4.971 ảnh. Sáu câu tham chiếu đạt cosine thấp nhất `1.000000` khi in sáu chữ số. Báo cáo `artifacts/kis_staged_benchmark.json` hiện là lượt chấm chung cho cả sáu cấu hình, với số p95 riêng của lần chạy này. [Bảng CLIP, letterbox và SigLIP 2](../EXPERIMENTS_VI.md#kết-quả-trên-cùng-bộ-gợi-ý)

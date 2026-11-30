@@ -10,3 +10,16 @@
 - Cho phép Pillow >=10,<14 thay vì <13, pin bản đang có khi setup để không hạ Pillow 13.0.0 dùng chung. Resolver không thay dependency cũ; tương thích sẽ được kiểm tra bằng decode toàn corpus, unit tests và CLIP thật.
 - Sau baseline 4988 ảnh, screenshot/ảnh gốc cho thấy 17 bảng màu khác hash. Chỉ loại 17 đường dẫn đã xem trong data/exclude.txt (bản sao ở evaluation/calibration_exclusions.txt), không loại theo khoảng frame. Dự kiến index cuối 4971. Giữ các generation baseline và feature cache để so sánh/khôi phục.
 - Không đổi model hoặc thêm caption/reranker trong phiên này: baseline đã chạy được nhưng nhãn nội bộ hiện quá thưa để so chất lượng đáng tin. Ưu tiên sửa dữ liệu gây nhiễu rõ ràng; bước tiếp theo là gán nhãn nhiều frame theo sự kiện.
+
+## 29/11/2026
+
+- Chọn CLIP crop giữa + BM25 cho bản local sau phép đo 12 ca ở bốn mức. Letterbox dùng generation riêng để tái lập, và `image_resize_mode` là một phần nhận diện của cache/index khi cấu hình được đặt.
+- Ẩn ảnh `test_card` khỏi kết quả qua metadata đang dùng, giữ corpus tính điểm BM25 để tiện đối chứng. Checklist KIS đưa đề xuất cho người thi xác nhận vì Qwen từng báo đạt trên ảnh sai chi tiết; QA và chế độ KIS caption tiếp tục sử dụng cơ chế nộp đã qua mock.
+- Ngân sách xử lý gợi ý 20 giây áp dụng trước khi cấp ticket. Một lượt quá hạn trả 504 và gợi ý tiếp theo có thể xử lý trong phiên đang mở.
+- Cập nhật sau đối chứng Paid. QA trả đáp án và ảnh để xem và chỉnh, yêu cầu người thi xác nhận nộp. Mặc định KIS checklist giữ xác nhận thủ công. Đề xuất ghi model kiểm chứng và đánh dấu khi dùng Flash-Lite dự phòng. Truy xuất hai encoder và xếp lại top 100 thuộc benchmark tại mốc 60 giây.
+- Sau khi rà chi phí, cấu hình ngày thi dùng CLIP + BM25 với gợi ý EN người thi nhập. Kiểm chứng theo yêu cầu giới hạn ở một ảnh đã chọn, dùng Qwen3-VL 4B Instruct và ngữ cảnh 4.096. Người thi xác nhận KIS và QA. Gemini chỉ hiện khi bật riêng tùy chọn có phí và chỉ gọi một lần cho mỗi ảnh xác nhận.
+
+## 30/11/2026
+
+- Theo yêu cầu cập nhật hệ thống, web ưu tiên SigLIP 2 + BM25 từ bundle partner. Text tower chạy trên CPU để chia máy với Qwen. Chỉ mục CLIP và các lệnh benchmark dựa trên generation cũ còn dùng được. Log dùng tên chế độ và generation của ma trận thực tế.
+- Sau replay hai checkpoint PE-Core trên cùng 88 gợi ý, chọn SigLIP 2 + BM25 cho web 8006. PE-Core B + BM25 vào top 24 sớm ở 10/22 so với 9/22, độ phủ qua bốn mốc là 13/22 so với 14/22. Min-rank B/SigLIP 2 đạt 14/22 và đổi một ca được lấy một ca mất. Bộ chỉ mục B và S thuộc benchmark offline. [Bảng so sánh](../EXPERIMENTS_VI.md#pe-core-offline-trên-castle5000)

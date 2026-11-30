@@ -1,0 +1,91 @@
+{
+  "headcam": {
+    "relevant": ["08_269.jpg", "08_272.jpg"],
+    "clues": ["several people standing in a kitchen", "a man in a gray sweater faces a man dressed in black", "the man in gray adjusts the other man's head-mounted camera", "both hands are raised to the forehead camera beside the kitchen island"]
+  },
+  "laptop": {
+    "relevant": ["08_353.jpg"],
+    "clues": ["several people in a kitchen", "a person holds an open silver laptop", "the open laptop is held close to the camera and has a bright QR code against a dark blue screen", "the laptop is directly in front of the camera with the keyboard visible in the foreground"]
+  },
+  "phone-walk": {
+    "relevant": ["08_1847.jpg"],
+    "clues": ["people preparing food around a kitchen island", "a man in a blue sweater looks down while walking", "the man in jeans looks at a phone near the left edge", "the man with the phone passes a red floor mat while a checked-shirt man stands by two red cutting boards"]
+  },
+  "fridge": {
+    "relevant": ["09_1573.jpg", "09_1574.jpg"],
+    "clues": ["a group of people in a kitchen", "a man stands in front of an open refrigerator", "the man wears a cream sweater with a dark horizontal stripe", "he holds the black refrigerator door with a yellow sign open on the right"]
+  },
+  "sink-board": {
+    "relevant": ["09_2178.jpg", "09_2183.jpg"],
+    "clues": ["people working around a kitchen island", "two people lean over the right side of the kitchen island", "two people in dark clothes are by the island sink with a bright orange cutting board in front", "a person with a light scarf leans forward beside a man in dark clothing, with the cutting board near the front corner"]
+  },
+  "cups": {
+    "relevant": ["12_2639.jpg", "12_2648.jpg", "12_2669.jpg", "12_2670.jpg"],
+    "queries": ["a group gathered around a kitchen island", "a man in a dark sweater holds a patterned mug near a man in a white shirt", "a man in white holds a dark phone near a man in dark clothing holding a patterned mug", "a man in white holds a dark phone near a man in dark clothing holding a patterned mug, with a woman in a cream top nearby and a light cup resting at the edge of the island"],
+    "clues": ["a group gathered around a kitchen island", "a man in a dark sweater holds a patterned mug", "a man in white holds a dark phone near the man with the mug", "a woman in a cream top is near them and a light cup rests at the edge of the island"]
+  },
+  "board-carried": {
+    "relevant": ["13_311.jpg", "13_324.jpg"],
+    "clues": ["people around an island during food preparation", "a man in a blue shirt carries a cutting board", "the reddish rectangular cutting board is carried past a man in red plaid", "the man holds the board horizontally near waist height in the foreground"]
+  },
+  "stove-group": {
+    "relevant": ["13_3647.jpg", "13_3663.jpg", "13_3665.jpg"],
+    "clues": ["three men standing in a kitchen", "three men stand by a black stove with the island in front", "a man in a blue shirt and black apron faces a man in red plaid", "a third man in a blue shirt stands with his back to the camera"]
+  },
+  "island-sink": {
+    "relevant": ["15_1248.jpg"],
+    "clues": ["three people are in a kitchen", "a man in gray reaches toward the island sink", "a man in blue stands behind the gray-shirted man at the sink", "the sink is at the right end of the island and a plaid-shirted man is partly visible at the far left edge"]
+  },
+  "phone-edge": {
+    "relevant": ["16_1504.jpg", "16_1509.jpg"],
+    "clues": ["people at opposite sides of a kitchen", "a man at the left edge holds a glowing phone", "the man at the far left wears gray, the phone screen glows blue and another man stands by the stove", "the gray-shirted man is partly cut off by the left doorway, the man at the stove wears blue and a third man stands on the right"]
+  },
+  "seated-island": {
+    "relevant": ["20_1478.jpg", "20_1484.jpg", "20_1494.jpg"],
+    "clues": ["people are near a kitchen island", "a woman sits on a stool at the left end of the island", "the seated woman looks down at something in her hands while a man in gray faces the stove", "the dark-haired woman sits beside a man in blue and there is a pink towel in front"]
+  },
+  "camera-edge": {
+    "relevant": ["20_3449.jpg"],
+    "clues": ["a man in a kitchen", "a man wears a gray zip-up jacket", "the man looks into the camera close up with both arms extended", "one hand obscures the right edge and the other enters at the lower left"]
+  },
+  "ext-foreground-hoodie": {
+    "relevant": ["08_1645.jpg", "08_1649.jpg"],
+    "clues": ["several people are gathered in a kitchen", "a man in a dark hoodie stands in the foreground near the kitchen island", "the hooded man is beside a red mat and a striped-sweater man bends at the right side of the island", "the hooded man looks left, the striped sweater is cream and dark, and a man in blue faces the stove"]
+  },
+  "ext-empty-two-boards": {
+    "relevant": ["09_1027.jpg", "09_1043.jpg", "09_1100.jpg", "09_1103.jpg"],
+    "clues": ["an empty kitchen", "a black kitchen island has white chairs", "two bright red cutting boards and fruit are on the empty kitchen island", "a utensil sits on a board at the near right corner and a red plaid cover is on the distant sofa"]
+  },
+  "ext-solo-gray": {
+    "relevant": ["11_3055.jpg", "11_3065.jpg", "11_3085.jpg"],
+    "clues": ["a single person stands in a kitchen", "a man in a light gray hoodie works at a kitchen island", "the lone man leans over the island near fruit and an orange cloth by the sink", "three pendant lights hang over the black island with a red plaid sofa in the background"]
+  },
+  "ext-island-pair": {
+    "relevant": ["12_2948.jpg", "12_2949.jpg", "12_2952.jpg"],
+    "clues": ["two men prepare food in a kitchen", "two men stand on opposite sides of a kitchen island", "the men wear head cameras, one with a muted blue shirt and one with a blue polo and dark apron", "the light blue shirt is on the left and both men lean toward food under the pendant lights"]
+  },
+  "ext-three-positions": {
+    "relevant": ["13_1353.jpg", "13_1372.jpg", "13_1376.jpg"],
+    "clues": ["three men are in the kitchen", "two men stand at the island and a third faces the stove", "a blue-shirted man on the left prepares food across the island from a man in plaid", "the plaid shirt is red, and the dark-blue-shirted man at the stove has his back to the camera"]
+  },
+  "ext-stove-and-island": {
+    "relevant": ["14_236.jpg", "14_237.jpg", "14_248.jpg"],
+    "clues": ["people are in a kitchen", "two men stand near a kitchen island and a black stove", "the man facing the black stove has a dark blue shirt, and a man in lighter blue stands near the far corner of the island", "the dark-blue-shirted man's back faces the camera and the lighter blue shirt is below a pendant light at the far end"]
+  },
+  "ext-pink-cloth": {
+    "relevant": ["15_1734.jpg"],
+    "clues": ["two people work in a kitchen", "one man leans over the kitchen sink and another holds a cloth", "a man in a gray hoodie reaches over the sink while a man in a blue polo holds a pink checkered cloth", "the gray hoodie wearer reaches for a white mug and the pink cloth is held at chest height beneath a pendant light"]
+  },
+  "ext-dark-shirt-at-stove": {
+    "relevant": ["16_1064.jpg", "16_1070.jpg"],
+    "clues": ["two people are in a kitchen", "one person in gray stands beside a man facing the stove", "the gray-shirted man looks down near the island and the man at the stove wears dark blue", "the gray-shirted man wears a head camera and is left of the man at the stove, who has his back to the camera"]
+  },
+  "ext-right-doorway": {
+    "relevant": ["19_1342.jpg", "19_1343.jpg"],
+    "clues": ["several people are in a kitchen", "a man in gray stands in the foreground while a man in blue stands near the right doorway", "the gray hoodie is in the left foreground, and the blue-shirted man faces the right doorway while others stand by the rear counter", "the gray hoodie wearer has blue shoes at the left end of a red mat, and a woman in white faces the rear counter"]
+  },
+  "ext-sofa-screen": {
+    "relevant": ["20_2652.jpg", "20_2653.jpg", "20_2657.jpg"],
+    "clues": ["a view of a kitchen and living room", "a person sits on a sofa in the background", "a person in a light shirt sits on the red plaid sofa behind an unoccupied kitchen island", "the man on the rear-left sofa looks down at a blue-lit device, with two towels on chair backs and a pot on the stove"]
+  }
+}

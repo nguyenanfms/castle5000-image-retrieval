@@ -4,7 +4,7 @@
 
 Sơ đồ hoạt động: mở `docs/so-do-he-thong/index.html` (vẽ lại bằng `python docs/so-do-he-thong/ve_so_do.py`).
 
-Nhánh `ph` có thêm **Castle Local** trong `Final_Project/`. Bản này dùng OpenCLIP, có tùy chọn CLIP + BM25, luyện KIS/QA với DRES mock và dùng Qwen hoặc Gemini để kiểm chứng ảnh. [Hướng dẫn chạy Castle Local](Final_Project/README_VI.md)
+Nhánh `ph` có **Castle Local** trong `Final_Project/`, chạy ở `http://127.0.0.1:8006/`. Bản chính tìm ảnh bằng **SigLIP 2 + BM25**, kiểm ảnh và gợi ý đáp án QA bằng **Qwen3-VL 4B qua Ollama**. Người thi xác nhận nộp KIS hoặc QA. Web có DRES mock để luyện và lưu thứ hạng từng lượt tìm. [Hướng dẫn chạy và chuẩn bị dữ liệu](Final_Project/README_VI.md)
 
 ## 1. Chuẩn bị
 

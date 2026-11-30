@@ -40,4 +40,7 @@ def load_metadata_matcher(cfg, records):
     matcher = matcher_type(store, aligned)
     if matcher.coverage == 0:
         raise ValueError("Metadata không khớp tên ảnh nào trong chỉ mục.")
+    matcher.test_card_filenames = frozenset(
+        name for name in aligned if (meta := store.get(name)) is not None and meta.frame_type == "test_card"
+    )
     return matcher

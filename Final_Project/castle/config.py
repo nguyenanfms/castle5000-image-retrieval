@@ -23,10 +23,17 @@ class Config:
     image_metadata_dir: Path | None = None
     partner_repo_dir: Path | None = None
     metadata_weight: float = 0.5
+    image_resize_mode: str | None = None
+    filter_test_cards: bool = False
+    auto_budget_seconds: float = 20.0
+    siglip2_dir: Path | None = None
 
     @property
     def model_id(self):
-        return {"model_name": self.model_name, "pretrained": self.pretrained}
+        identity = {"model_name": self.model_name, "pretrained": self.pretrained}
+        if self.image_resize_mode is not None:
+            identity["image_resize_mode"] = self.image_resize_mode
+        return identity
 
 
 def load_config(path=None):
@@ -48,6 +55,7 @@ def load_config(path=None):
                  metadata_csv=optional_path("metadata_csv"),
                  image_metadata_dir=optional_path("image_metadata_dir"),
                  partner_repo_dir=optional_path("partner_repo_dir"),
+                 siglip2_dir=optional_path("siglip2_dir"),
                  **values)
     cfg.cache_dir.mkdir(parents=True, exist_ok=True)
     # Keep model downloads on the project drive, before torch/open_clip is imported.

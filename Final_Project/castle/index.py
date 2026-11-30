@@ -11,7 +11,12 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from .catalog import scan, chronological
-from .model import ClipEncoder
+from .model import ClipEncoder, ClipTextEncoder
+from .siglip2 import SiglipRetrieval
+
+
+SIGLIP2_MODES = {"siglip2", "siglip2_hybrid"}
+HYBRID_MODES = {"hybrid", "siglip2_hybrid"}
 from .partner_metadata import load_metadata_matcher
 
 
@@ -126,6 +131,7 @@ class SearchIndex:
         self.cfg = cfg
         self.encoder_factory = encoder_factory
         self.encoder = None
+        self.siglip2 = None
         self.model_lock = threading.Lock()
         current = json.loads((cfg.artifacts_dir / "CURRENT.json").read_text(encoding="utf-8"))
         generation = current["generation"]
@@ -150,14 +156,37 @@ class SearchIndex:
             self.metadata_matcher = load_metadata_matcher(cfg, self.records)
         except (OSError, ImportError, SyntaxError, ValueError, KeyError, AttributeError, TypeError) as exc:
             self.metadata_error = str(exc)[:230]
+        self.hidden_filenames = (getattr(self.metadata_matcher, "test_card_filenames", frozenset())
+                                 if cfg.filter_test_cards else frozenset())
+
+    def load_siglip2(self):
+        self.siglip2 = SiglipRetrieval(self.cfg.siglip2_dir, self.records)
+
+    @property
+    def default_search_mode(self):
+        if self.siglip2 is not None:
+            return "siglip2_hybrid" if self.metadata_matcher is not None else "siglip2"
+        return "hybrid" if self.metadata_matcher is not None else "clip"
+
+    def search_generation(self, mode):
+        return self.siglip2.generation if mode in SIGLIP2_MODES else self.stats["generation"]
 
     @lru_cache(maxsize=128)
     def query_vector(self, query):
-        if self.encoder is None:
-            with self.model_lock:
-                if self.encoder is None:
-                    self.encoder = self.encoder_factory(self.cfg)
-        return self.encoder.text(query)
+        with self.model_lock:
+            if self.encoder is None:
+                if self.siglip2 is not None:
+                    self.siglip2.release()
+                use_text_tower = (self.siglip2 is not None and self.encoder_factory is ClipEncoder
+                                  and self.cfg.model_name == "ViT-B-32" and self.cfg.pretrained == "laion2b_s34b_b79k")
+                self.encoder = (ClipTextEncoder if use_text_tower else self.encoder_factory)(self.cfg)
+            return self.encoder.text(query)
+
+    def siglip_query_vector(self, query):
+        with self.model_lock:
+            # Only one full text model needs to be resident on this machine.
+            self.encoder = None
+            return self.siglip2.text(query)
 
     def record(self, key):
         if key not in self.lookup:
@@ -172,31 +201,38 @@ class SearchIndex:
         return result
 
     def effective_mode(self, mode, query, image_key=None):
-        if mode == "hybrid" and query.strip() and not image_key and self.metadata_matcher is not None:
-            return "hybrid"
-        return "clip"
+        text = query.strip() and not image_key
+        hybrid = text and mode in HYBRID_MODES and self.metadata_matcher is not None
+        if mode in SIGLIP2_MODES and self.siglip2 is not None and (text or image_key):
+            return "siglip2_hybrid" if hybrid else "siglip2"
+        return "hybrid" if hybrid else "clip"
 
     def search(self, query="", k=60, batch="", hour=None, image_key=None, mode="clip"):
+        mode = self.effective_mode(mode, query, image_key)
+        siglip = self.siglip2 if mode in SIGLIP2_MODES else None
+        matrix = siglip.matrix if siglip is not None else self.matrix
         indices = [i for i, r in enumerate(self.records)
-                   if (not batch or r["batch"] == batch) and (hour is None or r["hour"] == hour)]
+                   if r["filename"] not in self.hidden_filenames
+                   and (not batch or r["batch"] == batch) and (hour is None or r["hour"] == hour)]
         if not indices:
             return []
         if image_key:
-            vector = self.matrix[self.lookup[self.record(image_key)["key"]]]
+            vector = matrix[self.lookup[self.record(image_key)["key"]]]
         elif query.strip():
-            vector = np.asarray(self.query_vector(query.strip()), dtype=np.float32)
+            encode = self.siglip_query_vector if siglip is not None else self.query_vector
+            vector = np.asarray(encode(query.strip()), dtype=np.float32)
         else:
             filtered = {self.records[i]["key"] for i in indices}
             return [self.public(r) for r in self.ordered if r["key"] in filtered][:k]
-        if vector.shape != (self.matrix.shape[1],) or not np.isfinite(vector).all():
+        if vector.shape != (matrix.shape[1],) or not np.isfinite(vector).all():
             raise ValueError("Query embedding khong khop index.")
         vector = vector / max(float(np.linalg.norm(vector)), 1e-12)
-        if self.effective_mode(mode, query, image_key) == "hybrid":
-            clip_scores = self.matrix @ vector
-            bonus = self.metadata_matcher.bonus(query, clip_scores, self.cfg.metadata_weight)
-            scores = (clip_scores + bonus)[indices]
+        if mode in HYBRID_MODES:
+            visual_scores = matrix @ vector
+            bonus = self.metadata_matcher.bonus(query, visual_scores, self.cfg.metadata_weight)
+            scores = (visual_scores + bonus)[indices]
         else:
-            scores = self.matrix[indices] @ vector
+            scores = matrix[indices] @ vector
         order = np.argsort(-scores, kind="stable")[:k]
         return [self.public(self.records[indices[j]], scores[j]) for j in order]
 

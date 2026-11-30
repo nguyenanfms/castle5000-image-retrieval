@@ -42,3 +42,16 @@ Ground truth là [Batch1/08_353.jpg](../data/Batch1/08_353.jpg), mã `day1_Kitch
 | 90 | a silver laptop held directly in front of the camera, with a bright QR code centered on its dark blue screen. The keyboard is in the foreground and the laptop hides most of the holder's face. A man in a red plaid shirt stands by the stove behind it | 1 |
 
 Dùng ô **Tìm ảnh** với 200 kết quả và bỏ lọc Batch/giờ để lặp lại. Câu cuối bản VI là “Một chiếc laptop bạc được giơ sát và hướng thẳng vào camera. Mã QR sáng nằm giữa màn hình xanh đậm, bàn phím ở tiền cảnh, laptop che gần hết mặt người cầm. Phía sau có người mặc áo ca rô đỏ đứng cạnh bếp nấu.” Khi chạy qua **Xử lý gợi ý**, ảnh đích vẫn hạng 1 và model báo **Chưa đủ bằng chứng**.
+
+## Bộ KIS theo gợi ý ngày 29/11
+
+[`kis_staged.jsonl`](kis_staged.jsonl) gồm 12 ca, mỗi ca có bốn mô tả EN tích lũy ở 0, 30, 60 và 90 giây. Mỗi dòng có ảnh mốc `anchor`, mã ảnh đã gán nhãn `relevant`, kiểu `event` hoặc `frame`, và nhóm `dev` hoặc `holdout`. Đã xem ảnh mốc và hai ảnh trước, hai ảnh sau khi ghi nhãn. `event` có thể chứa nhiều ảnh đúng đã xem. `frame` ghi ảnh mốc theo bố cục mô tả. Ảnh phù hợp ngoài nhóm đã xem có thể còn thiếu. Đây là bộ luyện nội bộ gồm tám ca dev, bốn ca holdout.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+& 'D:\UIT\.venvs\ml-gpu\Scripts\python.exe' -m scripts.benchmark_kis --build-letterbox --explore-shortlist
+```
+
+Lệnh build letterbox dùng cùng checkpoint CLIP với `image_resize_mode=longest`, viết chỉ mục vào `artifacts/benchmark_kis_letterbox/`. Các lần chấm lại bỏ `--build-letterbox` để dùng generation có sẵn. Lệnh so CLIP và CLIP + BM25 trên cùng 4.971 ảnh, lưu hạng từng truy vấn, Hit@1/5/10/24 theo mốc và p95 sau khi model đã nạp tại `artifacts/kis_staged_benchmark.json`. Phép đo gồm xếp hạng toàn kho trong tiến trình và có dùng lại vector câu đã mã hóa. Khi có index `ids.json` và `index.faiss` của partner, checkpoint `ViT-SO400M-16-SigLIP2-384/webli`, cùng `faiss-cpu` và `sentencepiece` trong môi trường đánh giá, có thể chạy thêm với `--siglip-index-dir <thư-mục-index>`.
+
+`--explore-shortlist` thử cụm điều kiện ở mốc 60 giây đã viết tay trong `details_at_60`. Báo cáo `artifacts/kis_staged_shortlist.json` đo bật `details` của BM25, thêm CLIP cho từng cụm và chọn tám ảnh đa dạng từ top 100. Luật đa dạng bỏ ứng viên nếu đã có ảnh cùng Batch và giờ với chênh lệch số frame không quá 12. Các số frame chỉ dùng để so thứ tự trong tập ảnh. [Kết quả và giới hạn](../notes/EXPERIMENTS.md)

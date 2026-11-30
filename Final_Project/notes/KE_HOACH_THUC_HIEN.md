@@ -72,6 +72,57 @@ Kế hoạch ban đầu tham khảo bản `c1953e5` cho hai kỹ thuật trên. 
 
 **Thử tiếp ở pha 3.** Giữ cùng ID ảnh và bản EN. Đo CLIP bật/tắt BM25, sau đó tách phép đo SigLIP 2 bật/tắt BM25 khi có runtime. Ghi riêng phần đóng góp của gom sự kiện, tìm vùng và kiểm chứng Gemini. Metadata có từ mô tả người, hành động, vật và vị trí để tìm nhanh. Câu hỏi QA và quyết định tự nộp cần đối chiếu bằng ảnh gốc.
 
+**Thứ tự thử nghiệm retrieval cập nhật ngày 28/11.** Chốt bộ đề khoảng 12–20 sự kiện KIS, có 4–5 mức và giữ lại sự kiện riêng để đánh giá. Ghi nhãn các frame phù hợp đã xem, gồm nhãn một frame khi đề có chi tiết phân biệt đủ rõ. Dùng cùng tập ID, gợi ý và nhãn cho CLIP + BM25, CLIP giữ đủ khung và SigLIP 2 của partner. Đo Hit@5 và Hit@24 theo từng mức, cùng p95 và thời gian đến mức có ảnh đúng. Thử lọc 21 bảng màu ở tầng kết quả. Nếu đánh giá shortlist cho thấy các frame gần trùng chiếm nhiều vị trí, thử gom ứng viên để chọn ảnh kiểm chứng và giữ đường xem lân cận.
+
+**Tiêu chí cho khâu tự nộp.** Tái hiện các ca đã tìm đúng mà bị từ chối, các ca sai điều kiện và QA một frame. Thử kiểm từng chi tiết bắt buộc với ba trạng thái có, mâu thuẫn hoặc chưa thấy rõ. Đo số lần gửi đúng/sai/bỏ qua trong mock. Đặt ngân sách thời gian cho cả lượt xử lý gợi ý và kiểm tra kết quả đến sau khi có mức mới. Qwen local và tìm EN thủ công là hai đường đã thử trên máy. Gemini High là cấu hình để so sánh thời gian và chất lượng khi API đáp ứng.
+
+### Triển khai ngày 29/11
+
+1. Khóa bộ KIS theo sự kiện. Hoàn thành khi baseline đạt test và từng ảnh đích cùng ảnh lân cận được xem, mã nhãn tồn tại, các sự kiện dev và holdout được ghi riêng trước khi đo.
+2. Đo cùng ảnh, câu hỏi và nhãn bằng CLIP hiện tại, CLIP giữ khung và SigLIP 2 của partner khi nạp được runtime. Hoàn thành khi có Hit@5 và Hit@24 theo mốc, ghi lỗi tải runtime nếu có và xác định được cấu hình mở mặc định.
+3. Thử checklist, deadline cho xử lý gợi ý và lọc bảng màu. Hoàn thành khi unit test qua trường hợp khớp, mâu thuẫn, thiếu bằng chứng, quá hạn và lệch task. Kiểm tra ảnh truy vấn thật, Qwen và luồng KIS/QA trên DRES mock.
+
+Bộ 12 ca và 48 mức đã được đo trên cả hai cách xử lý ảnh CLIP. Chọn crop giữa + BM25 cho bản luyện sau khi đối chiếu dev và holdout. Phần kiểm chứng checklist mở ở chế độ đề xuất để xác nhận bằng tay. Tách cụm và đa dạng shortlist được đo ở mốc 60 giây. Đối chứng SigLIP 2 chờ hai gói trọng số và index tải xong. [Bảng đo](EXPERIMENTS.md#so-sánh-crop-letterbox-và-shortlist-ngày-29112026) · [Tiến độ](PROGRESS.md#triển-khai-và-kiểm-chứng-ngày-29112026)
+
+### Tiếp đối chứng SigLIP 2 ngày 29/11
+
+1. Tải `ids.json`, `index.faiss` và các tensor text đúng checkpoint So400m/16–384. Hoàn thành khi CRC chỉ mục đạt, khớp 5.000 tên và chiều 1.152, và text tower nạp đủ tensor đúng shape.
+2. Đối chiếu SigLIP 2 có và thiếu BM25 trên 48 câu gợi ý và cùng 4.971 ảnh. Hoàn thành khi đủ hạng ở cả dev và holdout, ghi thiết bị và cách đo. Kiểm tra lại cấu hình web đã chọn theo kết quả.
+3. Gom cấu hình chạy, hướng dẫn thi, kiến trúc, kết quả và giới hạn vào `README_VI.md`. Hoàn thành khi các lệnh đã chạy được trên máy và các liên kết nội bộ dẫn tới tệp tồn tại.
+
+Đã hoàn thành lượt đo CUDA cả hai cấu hình SigLIP 2 và đối chiếu sáu vector tham chiếu. Kết quả 60 giây nghiêng về SigLIP 2 + BM25 trên holdout (3/4 so với 2/4) và CLIP + BM25 trên dev (6/8 so với 5/8). Cấu hình web luyện dùng CLIP + BM25. [Hướng dẫn và bảng đo chung](../EXPERIMENTS_VI.md#kết-quả-trên-cùng-bộ-gợi-ý)
+
+### Rà kết quả và thử xếp hạng hợp nhất
+
+1. Đối chiếu số đếm n=12 và xem ảnh ứng viên ở các ca trượt tại 90 giây. Ghi rõ thiếu nhãn, thiếu chi tiết hay tín hiệu xếp hạng sai.
+2. Thử RRF ba kênh với tham số cố định, kiểm tra token của 48 câu và chạy đối chứng hai crop chồng lấn. Đo hạng theo cặp trên từng ca trước khi chọn cấu hình.
+3. Đo checklist trên ảnh mốc và ảnh sai đã xem, giữ nhóm chưa rõ nhãn riêng. Mọi thay đổi chế độ web dựa trên số liệu và giới hạn tài nguyên. Cập nhật README và tiến độ trước khi kết thúc.
+
+Hoàn thành ba bước ngày 29/11/2026. Rà sáu ca trượt và ghi riêng các chỗ cần sửa nhãn. Đã chạy RRF, crop chồng lấn, đếm token và đối chiếu hạng trên 12 ca gốc cùng 10 ca mở rộng. RRF chưa đáp ứng tiêu chí tích hợp SigLIP 2 vào web. Checklist chấp nhận đúng 4/12 và chấp nhận nhầm 1/78, nên giữ xác nhận KIS bằng tay trong chế độ checklist. [Phương pháp và kết quả](../EXPERIMENTS_VI.md#rà-ca-trượt-và-đo-xếp-hạng-hợp-nhất)
+
+### Giữ tín hiệu từ gợi ý đã hiện
+
+1. Tái lập baseline local. Chốt khi 41 unit test qua và index CUDA đang trả trạng thái sẵn sàng.
+2. Rà ảnh lân cận hai bộ và sửa ca cầm cốc. Chốt danh sách ảnh hợp lệ và mệnh đề theo từng mốc trước khi chạy các phương pháp mới. Ghi số cặp checklist theo ca và theo nhãn.
+3. Đo cộng z-score qua các mốc và min-rank giữa hai encoder. So hạng theo cặp và bootstrap cụm theo ca trên CSV gốc lẫn phép đo mới. Dùng cùng nhãn trong từng so sánh.
+4. Mô phỏng Rocchio trên top 24 của baseline, giữ vector câu gốc và kiểm tra tác dụng khi ảnh đích ở ngoài top 24. Đưa kết quả, lệnh tái lập và quyết định cấu hình vào README và tiến độ.
+
+Hoàn tất ngày 29/11/2026. Đã rà 130 cặp ca–ảnh, khóa 50 cặp phù hợp và chạy đủ tám cấu hình trên 22 ca. Bootstrap theo ca cho min-rank hai encoder vẫn chạm hoặc chứa 0. Rocchio cứu hai ca ngoài top 24 ở 60 giây và giữ nguyên số ca top 24 ở 90 giây. Bản web dùng CLIP + BM25. [Phương pháp và bảng đo](../EXPERIMENTS_VI.md#giữ-tín-hiệu-qua-các-mốc-gợi-ý)
+
+### Chuyển xử lý gợi ý sang Gemini
+
+1. Kiểm tra hai cổng local, baseline unit test và xác thực khóa với model Hydrogen trước khi đổi cấu hình.
+2. Đổi mặc định sang Gemini 4 Hydrogen High cho dịch, kiểm chứng KIS và QA. Kiểm tra request text/ảnh và đường xử lý lỗi. Giữ SDK gọi HTTP hiện có.
+3. Khởi động lại hai cổng của Castle Local. Xác minh provider, model, tìm ảnh thật và chức năng nộp mock. Ghi rõ trạng thái xác thực API và cập nhật README.
+
+Hoàn tất chuyển cấu hình và kiểm tra local ngày 29/11/2026. Cổng 8000 (caption) và 8002 (checklist) cùng chạy Gemini 4 Hydrogen High. Kiểm tra live Gemini dừng ở lỗi xác thực HTTP 401 với khóa đang có. Cần khóa hợp lệ để đo chất lượng và thời gian thật. [Cách nhập khóa](../README_VI.md#thử-gemini-4-hydrogen-trên-cổng-8001)
+
+### Đối chứng Flash và độ phủ ứng viên KIS
+
+1. Xác nhận baseline unit test, trạng thái cổng và khả năng đọc khóa. Đổi mặc định sang Flash 3.8 `LOW`, dự phòng Flash-Lite 3.5. Chốt khi test xác nhận lỗi tạm thời đổi model một lần và app giữ ảnh tìm được sau lỗi kiểm chứng.
+2. Tính Hit@100/200/300 trên 88 dòng thuộc 22 ca dùng nhãn cửa sổ. Tái lập hạng baseline bằng chỉ mục hiện có rồi đo bỏ phiếu top 100 theo giờ và theo Batch/giờ.
+3. Dùng ảnh tổng hợp để lấy ít nhất 20 mẫu mỗi cấu hình, thêm 20 request Flash 3.8 song song và hai đợt nhỏ cách hai giờ. Báo mã HTTP, tỷ lệ có kết quả và p50/p95 theo từng đợt. Xác nhận `.runtime/` được ignore và báo cáo mẫu không chứa khóa. Phép đo ảnh Castle5000 qua API chờ BTC xác nhận.
+
 ### QA tự động và lựa chọn model
 
 **Luồng QA trước thi:** tìm các frame liên quan → chọn 3–5 frame đại diện các khoảnh khắc khác nhau, hoặc dùng trực tiếp ảnh người thi đã ghim → đưa câu hỏi gốc cùng ảnh toàn cảnh vào model thị giác-ngôn ngữ (VLM) → khi cần, đọc thêm vùng tay, áo hoặc đồ vật ở độ phân giải gốc → hiển thị đáp án ngắn và ảnh chứng minh. Nếu ảnh mờ, chi tiết bị che hoặc ảnh mâu thuẫn, trả trạng thái *chưa đủ bằng chứng* và cho xem frame lân cận. Với câu hỏi đếm trong một ảnh, đếm trong chính frame đó. Câu hỏi toàn bộ sự kiện hoặc toàn bộ corpus cần ghi rõ phạm vi đã xét trước khi kết luận.
@@ -118,6 +169,8 @@ Pha 3 và 4 có thể phát triển song song sau khi có bộ nhãn và giao di
 1. Kiểm tra bản local và repo chung. Hoàn thành khi bộ test baseline đạt, `origin/main` đã xác định và tên nhánh `ph` còn trống.
 2. Đặt Castle Local tại `Final_Project/` trên nhánh mới. Hoàn thành khi bộ test và tìm kiếm thử qua cấu trúc mới đạt, hướng dẫn chạy có trên repo, và tập thay đổi chỉ gồm mã nguồn, cấu hình và tài liệu cần bàn giao.
 3. Push `ph` lên repo nhóm. Hoàn thành khi commit đầu nhánh GitHub khớp commit local và SHA của `main` khớp mốc trước lần push.
+
+Tài liệu cho pha 7 đã có bản tổng quan gắn với commit `10f6535`. File chứa mô tả đề bài, sơ đồ, kiến trúc, cách chạy, bài KIS theo thời gian và kết quả kiểm chứng. [Tổng quan đề bài và hệ thống](TONG_QUAN_DS314_CASTLE5000.md)
 
 ## 6. Đo hiệu quả và quyết định bản đem thi
 
