@@ -32,7 +32,7 @@ text { font-family: "Segoe UI", Roboto, Arial, sans-serif; }
 <rect width="170" height="118" rx="14" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
 <g transform="translate(63.0,10) scale(0.92)" fill="none" stroke="#0369a1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="20" cy="20" r="11"/><line x1="28" y1="28" x2="41" y2="41"/></g>
 <text x="85.0" y="84" text-anchor="middle" class="t">SigLIP 2</text>
-<text x="85.0" y="103" text-anchor="middle" class="s">+ metadata · theo sự kiện</text>
+<text x="85.0" y="103" text-anchor="middle" class="s">câu Anh + câu gõ</text>
 </g>
 <g transform="translate(675,105)">
 <rect width="170" height="118" rx="14" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
@@ -53,8 +53,8 @@ text { font-family: "Segoe UI", Roboto, Arial, sans-serif; }
 <g transform="translate(45,310)">
 <rect width="170" height="118" rx="14" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
 <g transform="translate(63.0,10) scale(0.92)" fill="none" stroke="#7e22ce" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="9" width="36" height="9" rx="4.5"/><rect x="6" y="21" width="27" height="9" rx="4.5"/><rect x="6" y="33" width="31" height="9" rx="4.5"/></g>
-<text x="85.0" y="84" text-anchor="middle" class="t">Xếp theo metadata</text>
-<text x="85.0" y="103" text-anchor="middle" class="s">50 → 4 ảnh, chỉ chữ</text>
+<text x="85.0" y="84" text-anchor="middle" class="t">Chọn ảnh để kiểm</text>
+<text x="85.0" y="103" text-anchor="middle" class="s">luôn có top 3 tìm kiếm</text>
 </g>
 <g transform="translate(255,310)">
 <rect width="170" height="118" rx="14" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.5"/>
@@ -92,7 +92,7 @@ text { font-family: "Segoe UI", Roboto, Arial, sans-serif; }
 <text x="85.0" y="103" text-anchor="middle" class="s">1 ảnh đúng là đủ</text>
 </g>
 <path d="M970,428 L970,478" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
-<g transform="translate(524.6,527)"><rect width="330.8" height="24" rx="12" fill="#fff" stroke="#15803d" stroke-width="1.3"/><text x="165.4" y="16" text-anchor="middle" class="b" fill="#15803d">Ảnh khớp lên đầu · ảnh không khớp xuống cuối</text></g>
+<g transform="translate(366.59999999999997,527)"><rect width="546.8000000000001" height="24" rx="12" fill="#fff" stroke="#15803d" stroke-width="1.3"/><text x="273.40000000000003" y="16" text-anchor="middle" class="b" fill="#15803d">Khớp lên đầu · không khớp xuống cuối · ảnh cùng khoảnh khắc nhận kết quả ≈</text></g>
 <rect x="40" y="620" width="16" height="16" rx="4" fill="#eef2ff" stroke="#4f46e5"/><text x="62" y="633" class="s" text-anchor="start">Người dùng / giao diện</text>
 <rect x="256" y="620" width="16" height="16" rx="4" fill="#e0f2fe" stroke="#0369a1"/><text x="278" y="633" class="s" text-anchor="start">Mô hình trên máy</text>
 <rect x="424" y="620" width="16" height="16" rx="4" fill="#f3e8ff" stroke="#7e22ce"/><text x="446" y="633" class="s" text-anchor="start">Gemini</text>

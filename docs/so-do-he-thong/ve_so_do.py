@@ -186,14 +186,14 @@ def search_flow():
     xs = [45, 255, 465, 675, 885]
     row1 = [("user", "user", "Câu hỏi", "Việt / Anh"),
             ("gemini", "gemini", "Hiểu câu", "cảnh · cụm · điều kiện"),
-            ("local", "search", "SigLIP 2", "+ metadata · theo sự kiện"),
+            ("local", "search", "SigLIP 2", "câu Anh + câu gõ"),
             ("local", "regions", "Vùng SigLIP 2", "từng vùng"),
             ("local", "nobody", "Lọc điều kiện", "vd. không có người")]
     for x, (k, i, t, s) in zip(xs, row1):
         b.append(card(x, y1, k, i, t, s, w=170))
     for a, c in zip(xs, xs[1:]):
         b.append(arrow(a + 170, y1 + 59, c - 2, y1 + 59))
-    row2 = [("gemini", "tags", "Xếp theo metadata", "50 → 4 ảnh, chỉ chữ"),
+    row2 = [("gemini", "tags", "Chọn ảnh để kiểm", "luôn có top 3 tìm kiếm"),
             ("gemini", "check", "Gemini kiểm", "từng yêu cầu"),
             ("gemini", "zoom", "Phóng to", "xác nhận chủ thể"),
             ("ok", "tags", "Gắn nhãn", "Khớp · Một phần · Không"),
@@ -205,7 +205,7 @@ def search_flow():
     b.append(elbow([(970, y1 + 118), (970, 260), (35, 260), (35, y2 + 59), (43, y2 + 59)]))
     b.append(card(885, 480, "dres", "flag", "Nộp DRES", "1 ảnh đúng là đủ", w=170))
     b.append(arrow(970, y2 + 118, 970, 478))
-    b.append(badge(690, 527, "Ảnh khớp lên đầu · ảnh không khớp xuống cuối", "ok"))
+    b.append(badge(640, 527, "Khớp lên đầu · không khớp xuống cuối · ảnh cùng khoảnh khắc nhận kết quả ≈", "ok"))
     b.append(legend(620))
     return svg(1130, 660, "2 · Tìm ảnh", "\n".join(b))
 
@@ -214,11 +214,11 @@ def qa_flow():
     b = []
     y = 100
     b.append(card(40, y, "user", "chat", "Câu hỏi", ""))
-    b.append(card(230, y, "gemini", "plan", "Lập kế hoạch", "loại câu · câu tìm ảnh"))
-    b.append(card(420, y, "local", "search", "KIS tìm ảnh", "dùng lại Tìm ảnh · 50 ảnh"))
+    b.append(card(230, y, "gemini", "plan", "Lập kế hoạch", "loại câu · phạm vi"))
+    b.append(card(420, y, "local", "search", "KIS tìm ảnh", "giữ thứ tự Tìm ảnh"))
     b.append(arrow(190, y + 59, 228, y + 59))
     b.append(arrow(380, y + 59, 418, y + 59))
-    b.append(badge(470, 74, "xếp theo metadata (chỉ chữ)", "gemini"))
+    b.append(badge(470, 74, "chỉ gửi phần mô tả cảnh", "gemini"))
     # đọc ảnh theo đợt, song song
     b.append(lane(610, 70, 330, 300, "Đọc ảnh theo đợt (2 ảnh song song)", "local"))
     b.append(card(630, 105, "local", "target", "DINO dò", "khoanh đối tượng", w=140))
@@ -231,7 +231,7 @@ def qa_flow():
     b.append(arrow(850, 223, 800, 260))
     b.append(arrow(705, 300, 690, 225, curve=(660, 285)))
     b.append('<text x="650" y="300" text-anchor="middle" class="a">chưa</text>')
-    b.append(card(975, 240, "gemini", "check", "Chọn cảnh", "so ảnh khớp · tổng hợp", w=180))
+    b.append(card(975, 240, "gemini", "check", "Chọn cảnh", "ảnh đầu tiên được xác nhận", w=180))
     b.append(arrow(845, 300, 973, 300, label="đủ → dừng sớm"))
     b.append(card(975, 430, "ok", "answer", "Trả lời", "đáp án ngắn · đối tượng", w=180))
     b.append(arrow(1065, 358, 1065, 428))

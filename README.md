@@ -1,6 +1,4 @@
-# Random Retrieval: from Text to Random Image
-
-The team's Castle5000 retrieval system (the UI title says "Random Retrieval").
+# Castle5000 image retrieval
 
 Search 5,000 kitchen images by describing a scene, or ask a question about what happens in the collection. The search tab ranks candidate frames and shows regions that match the query. The Q&A tab returns an answer with the images it used as evidence.
 
@@ -15,21 +13,29 @@ The team uses SigLIP 2 for image retrieval in both KIS and Q&A. The [search hist
 
 ```mermaid
 flowchart TD
-    A["Scene description"] --> B["SigLIP 2 and FAISS retrieve candidate frames"]
-    Q["Question"] --> P["Gemini plans the search"] --> B
-    C["Image descriptions and region index"] --> D["Rerank candidates"]
-    B --> D
-    D --> E["KIS: ranked frames"]
-    D --> F["QA: inspect relevant frames"]
-    E --> G["Optional Gemini verification of top frames"]
-    F --> H["Gemini reads frames and crops"]
-    I["Grounding DINO proposes boxes for counts"] --> H
-    H --> J["Answer with image evidence"]
+    A["Scene description, Vietnamese or English"] --> K1
+    subgraph KIS["Image search (the search tab)"]
+        K1["Gemini writes an English caption, detail phrases and conditions"] --> K2["SigLIP 2 vector: caption + 0.5 x the typed words"]
+        K2 --> K3["Score all frames, add metadata text matches, keep one frame per event"]
+        K3 --> K4["Region index checks the details and conditions"]
+        K4 --> K5["Ranked frames"]
+    end
+    K5 --> V["Optional Gemini check of the top frames: always the top 3, matches first"]
+    Q["Question"] --> P["Gemini plans: question type, scope, scene description"]
+    P -->|"one described moment"| D["Only the scene description"]
+    D --> K1
+    K5 -->|"frames in search order"| R["Gemini reads up to 8 frames; Grounding DINO proposes boxes for counts"]
+    R --> C["The first frame confirmed as the moment answers"]
+    P -->|"distinct people in the whole session"| S["Frames chosen from metadata, people compared across frames, duplicates checked on the machine"]
+    C --> E["Answer with evidence frames and boxes"]
+    S --> E
 ```
 
-**Image search.** SigLIP 2 matches the scene description against whole-image embeddings. The app combines that score with text matches from precomputed image descriptions, then uses the region index to check details such as clothing or objects. Nearby frames can be grouped so the results show one representative frame per event. With Gemini enabled, the app can interpret Vietnamese or English queries and verify the top results against the requested details. Without a key, enter an English scene description and add conditions manually.
+**Image search.** Gemini turns the description into an English caption, detail phrases and conditions. SigLIP 2 matches that caption, blended with the words you typed, against whole-image embeddings. The app adds text matches from precomputed image descriptions, keeps one frame per event, and uses the region index to check details such as clothing or objects. With Gemini enabled, the top frames are then checked against each stated detail: matches move up, rejected frames fold away, and a frame of the same moment as a matching one takes that verdict (shown "≈"). Without a key, enter an English scene description and add conditions manually.
 
-**Q&A.** Gemini plans the search and inspects the retrieved frames. A count for one frame describes the people or objects visible together. A count of distinct people across frames estimates how many individuals appear in the inspected set. That estimate depends on frame coverage and cross-frame matching, and the app can report incomplete evidence or a lower bound when the question calls for one.
+**Q&A.** Q&A finds its evidence with the same image search. For a question about one described moment, only the description is searched, exactly as the search tab would; Gemini reads the frames in search order (Grounding DINO proposes boxes for counts) and answers from the first frame it confirms shows the moment. Yes/no questions get a yes or no. A count of distinct people across the session takes a separate path: frames chosen from the metadata, people compared across frames, and possible duplicates flagged for you to check. That estimate depends on frame coverage and cross-frame matching.
+
+The [system diagrams](docs/so-do-he-thong/index.html) show each path in more detail (in Vietnamese).
 
 ## Run locally
 
