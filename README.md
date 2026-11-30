@@ -131,6 +131,10 @@ Repeated requests reuse earlier results, which is why a question asked before re
 
 To time a question again, change a word or clear the matching cache.
 
+The search history (`output/search-history.sqlite3`, about 1 MB a day of heavy use) keeps everything by default. Set `SEARCH_HISTORY_KEEP_DAYS=7` in `.env` to keep only the last 7 days; old entries are removed once a day, except searches you graded in **Nhật ký** (they feed MRR and Hit@K). `output/qa-api.log` already rotates at 3 × 2 MB.
+
+When you have already found the frame in the search tab, open it and use **Hỏi về ảnh này**: QA then answers about that frame only. A free QA question picks the frame that best matches the description word for word, which can differ from the frame you know is right when the description is loose.
+
 ## Submit answers to DRES
 
 The launcher starts a mock DRES server on port 8090 by default. Use the demo Run ID for the task you want to try.

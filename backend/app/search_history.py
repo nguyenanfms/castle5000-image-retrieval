@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DEFAULT_DB = Path(__file__).resolve().parents[2] / "output" / "search-history.sqlite3"
@@ -15,7 +16,40 @@ def history_path() -> Path:
     return Path(os.environ.get("SEARCH_HISTORY_DB") or DEFAULT_DB)
 
 
+def keep_days() -> int:
+    """SEARCH_HISTORY_KEEP_DAYS: how many days of history to keep; 0 or unset keeps everything."""
+    try:
+        return max(0, int(os.environ.get("SEARCH_HISTORY_KEEP_DAYS") or 0))
+    except ValueError:
+        return 0
+
+
+def prune_history(path: Path, days: int, now: datetime | None = None) -> int:
+    """Delete events older than `days` days and shrink the file. Events graded with relevance labels stay:
+    they feed the MRR / Hit@K figures in the history dialog."""
+    if days <= 0 or not path.exists():
+        return 0
+    cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=days)).isoformat(timespec="milliseconds")
+    with closing(sqlite3.connect(path, timeout=5.0)) as db:
+        with db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_events'").fetchone():
+                return 0
+            graded = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='relevance'").fetchone()
+            keep = " AND id NOT IN (SELECT event_id FROM relevance)" if graded else ""
+            removed = db.execute(f"DELETE FROM search_events WHERE timestamp < ?{keep}", (cutoff,)).rowcount
+        if removed:
+            db.execute("VACUUM")
+    return removed
+
+
+_pruned_on = None
+
+
 def append_event(path: Path, timestamp: str, endpoint: str, event: dict) -> None:
+    global _pruned_on
+    if _pruned_on != timestamp[:10]:  # once a day: the first event of each day prunes old ones
+        _pruned_on = timestamp[:10]
+        prune_history(path, keep_days())
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path, timeout=1.0)) as db, db:
         db.execute("""

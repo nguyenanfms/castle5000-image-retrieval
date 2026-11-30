@@ -131,3 +131,20 @@ def test_history_page_separates_kis_and_qa_with_counts(tmp_path):
     assert len(kis_page["events"]) == 2 and all(e["endpoint"] == "/api/search" for e in kis_page["events"])
     qa_page = history_page(path, "u1", None, kind="qa")
     assert len(qa_page["events"]) == 1 and qa_page["events"][0]["answer"] == "5 người"
+
+
+def test_prune_history_keeps_recent_and_graded_events(tmp_path):
+    import sqlite3
+    from datetime import datetime, timezone
+    from app.search_history import append_event, prune_history
+    db = tmp_path / "h.sqlite3"
+    for stamp in ("2026-11-20T10:00:00.000+00:00", "2026-11-21T10:00:00.000+00:00", "2026-11-29T10:00:00.000+00:00"):
+        append_event(db, stamp, "/api/search", {"owner": "o", "ranking": []})
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE relevance (event_id INTEGER PRIMARY KEY, owner TEXT, labels TEXT, rr REAL, "
+                  "hit1 INTEGER, hit5 INTEGER, hit10 INTEGER)")
+        c.execute("INSERT INTO relevance VALUES (2, 'o', '[]', 1, 1, 1, 1)")  # the 21 Nov search was graded
+    assert prune_history(db, 7, datetime(2026, 11, 30, tzinfo=timezone.utc)) == 1
+    with sqlite3.connect(db) as c:
+        assert [r[0] for r in c.execute("SELECT id FROM search_events ORDER BY id")] == [2, 3]
+    assert prune_history(db, 0) == 0 and prune_history(tmp_path / "missing.sqlite3", 7) == 0

@@ -47,7 +47,12 @@ class KisFinder:
         confirmed, rejected, partial = set(), set(), set()
         if self.verifier is not None and ids and not self.verify and hasattr(self.verifier, "metadata_order"):
             try:
+                search_top = ids[:3]
                 ids, _ = await self.verifier.metadata_order(query, details, ids, max(self.verify_images * 2, 8))
+                # The frames the KIS tab shows first stay first: the text-only reorder pushed a search #1 whose
+                # description words differ from the query (13_324: "button-down" vs "sports shirt") to #9,
+                # past the 8 frames QA reads.
+                ids = list(dict.fromkeys(search_top + ids))
             except Exception as exc:
                 log.warning("qa_kis_rank_failed error=%s", getattr(exc, "message", None) or type(exc).__name__)
         elif self.verifier is not None and ids and self.verifier.ready():
