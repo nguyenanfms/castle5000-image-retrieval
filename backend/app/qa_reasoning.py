@@ -191,6 +191,8 @@ def prefer_distinct_scope(plan: Plan, request) -> bool:
     question = request.question.casefold()
     if request.image_id or plan.clarification:
         return False  # The planner's question to the user wins over a keyword heuristic.
+    if plan.answer_scope == 'scene' and (plan.known_conditions or plan.conditions):
+        return False  # The planner read one described moment: "tổng" there counts that frame, not the session.
     if plan.operation not in {'count_visible', 'describe', 'count_distinct_people', 'count_distinct_objects'}:
         return False
     if plan.operation == 'describe' and not re.search(
@@ -227,6 +229,9 @@ def apply_distinct_scope(plan: Plan, request) -> Plan:
 SCENE_MARKER = re.compile(
     r'\b(?:trong|ở)\s+(?:bức\s+)?(?:ảnh|hình|khung(?:\s+hình)?)\s+(?:có|mà|khi|lúc)\b'
     r'|\b(?:khi|lúc)\s+(?:có\s+)?(?:một|hai|ba|người|ai|anh|chị|cô|ông)\b'
+    r'|\b(?:tại|vào|ở)\s+(?:thời\s+điểm|lúc)\s+(?:đó|này|ấy)\b|\b(?:lúc|khi)\s+(?:đó|ấy)\b'
+    r'|\btrong\s+khung\s+hình\b'
+    r'|\bat\s+that\s+(?:moment|time|instant)\b|\bin\s+(?:that|this)\s+(?:frame|image|picture|photo)\b'
     r'|\bin\s+the\s+(?:image|frame|picture|photo)\s+(?:where|with|showing)\b'
     r'|\b(?:when|while)\s+(?:a|an|the|someone|somebody|two|three|he|she)\b', re.I)
 SESSION_MARKER = re.compile(r'\b(?:khác\s+nhau|tham\s+gia|cả\s+buổi|toàn\s+bộ|distinct|unique|different\s+people|took\s+part)\b', re.I)

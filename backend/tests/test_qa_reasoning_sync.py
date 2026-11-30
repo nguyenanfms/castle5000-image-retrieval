@@ -1061,7 +1061,9 @@ def test_scene_scoped_count_keeps_described_moment_questions_on_one_frame():
                     sub_queries=['a', 'b'])
     scene = ['Trong ảnh có một người cầm máy tính đưa thẳng vào camera, có tổng bao nhiêu người?',
              'Khi một người đàn ông mở tủ lạnh, tổng cộng có bao nhiêu người?',
-             'When a man opens the fridge, how many people are there in total?']
+             'When a man opens the fridge, how many people are there in total?',
+             'Một người đàn ông mặc áo thể thao màu xanh dương đang cầm một chiếc thớt màu đỏ ở đảo bếp. '
+             'Hỏi tại thời điểm đó có tổng cộng bao nhiêu người trong khung hình']
     session = ['Có bao nhiêu người tham gia buổi thu dữ liệu này?', 'Tổng cộng có bao nhiêu người?',
                'Trong ảnh có người mở tủ lạnh, có bao nhiêu người khác nhau tham gia cả buổi?']
     for q in scene:
@@ -1069,3 +1071,17 @@ def test_scene_scoped_count_keeps_described_moment_questions_on_one_frame():
         assert (p.operation, p.answer_scope, p.subject, p.sub_queries) == ('count_visible', 'scene', 'person', []), q
     for q in session:
         assert scene_scoped_count(plan(), SimpleNamespace(question=q)).operation == 'count_distinct_people', q
+
+
+def test_distinct_scope_does_not_override_a_described_scene():
+    from app.qa_reasoning import Plan, apply_distinct_scope
+    q = SimpleNamespace(question='Một người cầm thớt đỏ ở đảo bếp. Hỏi tại thời điểm đó có tổng cộng bao nhiêu người',
+                        image_id=None)
+    scene = Plan(question=q.question, question_type='scene_search', subject='person', operation='count_visible',
+                 answer_scope='scene', information_needed='n', queries=['a man holding a red cutting board'],
+                 known_conditions=['man holding a red cutting board'])
+    assert apply_distinct_scope(scene, q).operation == 'count_visible'
+    total = SimpleNamespace(question='Tổng cộng có bao nhiêu người?', image_id=None)
+    bare = Plan(question=total.question, question_type='scene_search', subject='person', operation='count_visible',
+                answer_scope='scene', information_needed='n', queries=['people in the kitchen'])
+    assert apply_distinct_scope(bare, total).operation == 'count_distinct_people'
