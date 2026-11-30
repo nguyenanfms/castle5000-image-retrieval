@@ -1,12 +1,10 @@
-// The search tab's order after Gemini's check: matches first, partial/unchecked in search order, rejected last,
-// except the search's top 3, which keep their place even when rejected (the description may be loose).
+// The search tab's order after Gemini's check: matches first, partial and unchecked in search order, rejected last.
 const fs = require('fs');
 const src = fs.readFileSync('frontend/app.js', 'utf8');
-const pick = (name, next) => src.slice(src.indexOf(`  function ${name}(`), src.indexOf(next, src.indexOf(`  function ${name}(`)));
-const code = pick('searchTop', '\n') + '\n' + pick('orderByVerification', '  let lastVerifyPlan');
-const orderByVerification = new Function(code + '; return orderByVerification;')();
-const row = (id, rank, match) => ({ id, final_rank: rank, verify: match ? { match } : undefined });
-const got = orderByVerification([row('a', 1, 'no'), row('b', 2), row('c', 3, 'partial'), row('d', 4, 'no'),
-                                 row('e', 30, 'yes'), row('f', 5)]).map(r => r.id).join('');
-if (got !== 'eabcfd') throw new Error(got);
+const start = src.indexOf('  function orderByVerification(');
+const orderByVerification = new Function(src.slice(start, src.indexOf('  let lastVerifyPlan', start)) + '; return orderByVerification;')();
+const row = (id, match) => ({ id, verify: match ? { match } : undefined });
+const got = orderByVerification([row('a', 'no'), row('b'), row('c', 'partial'), row('d', 'no'), row('e', 'yes'), row('f')])
+  .map(r => r.id).join('');
+if (got !== 'ebcfad') throw new Error(got);
 console.log('order ok:', got);

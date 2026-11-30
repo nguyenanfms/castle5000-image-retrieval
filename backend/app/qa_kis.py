@@ -45,8 +45,7 @@ class KisFinder:
         ids = [row["id"] for row in rows]
         confirmed, rejected, partial = set(), set(), set()
         # Without image checks QA reads frames in the search order, as the KIS tab lists them. A text-only
-        # metadata reorder used to run here and pushed the search #1 (13_324, described "button-down shirt" for a
-        # "sports shirt" query) to #9, past the frames QA reads.
+        # metadata reorder used to run here; it could push the search's top frames past the 8 frames QA reads.
         if self.verify and self.verifier is not None and ids and self.verifier.ready():
             try:
                 checked = await self.verifier.verify(query, details, list(conditions), ids, language,
