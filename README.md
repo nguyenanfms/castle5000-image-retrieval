@@ -1,20 +1,41 @@
-# Tìm ảnh Castle5000
+# Random Retrieval: from Text to Random Image
 
-Ứng dụng tìm ảnh và hỏi đáp trên 5.000 ảnh Castle5000. SigLIP 2 lấy ảnh ứng viên, cộng thêm điểm khớp chữ với metadata từng ảnh (mô tả người, quần áo, đồ vật, trạng thái do Gemini viết sẵn một lần); chỉ mục vùng SigLIP 2 đối chiếu các đối tượng đã chọn và trả về khung trên ảnh gốc. Khi có khóa Gemini, hệ thống kiểm tra lại các ảnh đầu, chỉ ra bằng chứng cho từng yêu cầu, và trả lời câu hỏi về ảnh. Giao diện chạy tại `/search-v2/`.
+The team's Castle5000 retrieval system (the UI title says "Random Retrieval").
 
-Sơ đồ hoạt động: mở `docs/so-do-he-thong/index.html` (vẽ lại bằng `python docs/so-do-he-thong/ve_so_do.py`).
+Search 5,000 kitchen images by describing a scene, or ask a question about what happens in the collection. The search tab ranks candidate frames and shows regions that match the query. The Q&A tab returns an answer with the images it used as evidence.
 
-The team uses SigLIP 2 for image retrieval in KIS and QA. See [search history](docs/SEARCH_HISTORY.md) for ranked result logs.
+| Mode | Example | What you get |
+| --- | --- | --- |
+| Known-item search (KIS) | `A man in a striped sweater opens a refrigerator` | Ranked frames, matching regions, and nearby frames from the same event |
+| Question answering (QA) | `What are the other people doing while someone opens the refrigerator?` | An answer, source frames, and marked regions when available |
 
-## 1. Chuẩn bị
+## How it works
 
-- Cài [Python 3.13 bản 64-bit](https://www.python.org/downloads/), [Git](https://git-scm.com/install/) và [Git LFS](https://git-lfs.com/).
-- Chừa khoảng 20 GB trên ổ đĩa cho dữ liệu, chỉ mục, mô hình và thư viện. Có thể chạy bằng CPU (RAM nên từ 16 GB).
-- Cần Internet để clone, cài thư viện và tải mô hình SigLIP 2 (khoảng 4,3 GB, chỉ lần chạy đầu, lưu ở `.cache/huggingface`).
+The team uses SigLIP 2 for image retrieval in both KIS and Q&A. The [search history](docs/SEARCH_HISTORY.md) records the query and ranked image IDs for evaluation after the competition.
 
-## 2. Clone dự án
+```mermaid
+flowchart TD
+    A["Scene description"] --> B["SigLIP 2 and FAISS retrieve candidate frames"]
+    Q["Question"] --> P["Gemini plans the search"] --> B
+    C["Image descriptions and region index"] --> D["Rerank candidates"]
+    B --> D
+    D --> E["KIS: ranked frames"]
+    D --> F["QA: inspect relevant frames"]
+    E --> G["Optional Gemini verification of top frames"]
+    F --> H["Gemini reads frames and crops"]
+    I["Grounding DINO proposes boxes for counts"] --> H
+    H --> J["Answer with image evidence"]
+```
 
-Chỉ tải hai gói cần cho bản hiện tại (khoảng 2,1 GB) thay vì mọi tệp Git LFS (khoảng 4,5 GB, gồm cả bản cũ ViT-B/32).
+**Image search.** SigLIP 2 matches the scene description against whole-image embeddings. The app combines that score with text matches from precomputed image descriptions, then uses the region index to check details such as clothing or objects. Nearby frames can be grouped so the results show one representative frame per event. With Gemini enabled, the app can interpret Vietnamese or English queries and verify the top results against the requested details. Without a key, enter an English scene description and add conditions manually.
+
+**Q&A.** Gemini plans the search and inspects the retrieved frames. A count for one frame describes the people or objects visible together. A count of distinct people across frames estimates how many individuals appear in the inspected set. That estimate depends on frame coverage and cross-frame matching, and the app can report incomplete evidence or a lower bound when the question calls for one.
+
+## Run locally
+
+Install 64-bit Python 3.13, Git, and Git LFS. Allow about 20 GB of free disk space for the extracted data, model weights, and Python environment. CPU inference is supported. The first run needs internet access to install dependencies and fetch model weights.
+
+### 1. Clone and fetch the data
 
 **Windows (PowerShell)**
 
@@ -28,7 +49,7 @@ git lfs pull --include="runtime/castle5000-media.zip,runtime/castle5000-siglip2.
 git lfs ls-files --size
 ```
 
-**macOS hoặc Linux**
+**macOS or Linux**
 
 ```sh
 git lfs install
@@ -38,11 +59,9 @@ git lfs pull --include="runtime/castle5000-media.zip,runtime/castle5000-siglip2.
 git lfs ls-files --size
 ```
 
-`git lfs ls-files --size` phải cho thấy `castle5000-media.zip` (khoảng 1,4 GB) và `castle5000-siglip2.zip` (khoảng 0,7 GB) là tệp thật (dấu `*`). Nhánh `main` chứa bản có SigLIP 2 và metadata. Muốn tải cả bản cũ thì chạy `git lfs pull` không kèm `--include`.
+The two archives total about 2.1 GB. In the Git LFS listing, an asterisk next to each of these two files means it is available locally.
 
-## 3. Cài và khởi động
-
-Một lệnh: tự tạo `.venv`, cài thư viện (lần đầu), tạo `.env` từ mẫu nếu chưa có, giải nén dữ liệu rồi chạy.
+### 2. Start the app
 
 **Windows (PowerShell)**
 
@@ -50,130 +69,103 @@ Một lệnh: tự tạo `.venv`, cài thư viện (lần đầu), tạo `.env` 
 powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
-**macOS hoặc Linux**
+**macOS or Linux**
 
 ```sh
 sh start.sh
 ```
 
-Lần đầu mất khoảng 15–40 phút tùy mạng: cài thư viện (torch…), giải nén dữ liệu vào `runtime-data/`, tải SigLIP 2 (khoảng 4,3 GB) và Grounding DINO (khoảng 660 MB) vào `.cache/huggingface`. Các lần sau khoảng 1–2 phút. Giữ terminal mở và đợi dòng `Open http://127.0.0.1:8000/search-v2/`, rồi mở [trang tìm ảnh](http://127.0.0.1:8000/search-v2/), chọn **Demo** và đăng nhập **student** / **student**. Bấm Ctrl+C để dừng.
+The launcher creates `.venv` and `.env` if needed, installs dependencies, and extracts the data into `runtime-data/`. The first run also downloads SigLIP 2 (about 4.3 GB) and Grounding DINO (about 660 MB) into `.cache/huggingface/`.
 
-Tìm ảnh chạy ngay không cần khóa. Để có hỏi đáp (QA), Gemini phân tích câu và Gemini kiểm ảnh, mở `.env` và điền `QA_API_KEY` (cùng `SEARCH_PLAN_API_KEY`, có thể dùng chung khóa), rồi chạy lại lệnh trên. Khóa lấy miễn phí tại [Google AI Studio](https://aistudio.google.com/apikey).
+Wait for the terminal to print the app URL. Open the [search page](http://127.0.0.1:8000/search-v2/), select **Demo**, and sign in with `student` as both the username and password. The [health endpoint](http://127.0.0.1:8000/health) should show `images: 5000` and `region_ready: true`. Press Ctrl+C in the terminal to stop the app.
 
-Cài tay (nếu không dùng script): tạo `.venv` bằng Python 3.13, `pip install -r requirements.txt`, rồi chạy `python tools/start_local.py` bằng Python trong `.venv`.
+### 3. Enable Gemini for Q&A and image verification
 
-Bạn có thể mở [trang trạng thái](http://127.0.0.1:8000/health) để kiểm tra web đã nạp đủ ảnh và chỉ mục vùng.
+Set these values in `.env` and restart the app. You can use the same [Google AI Studio key](https://aistudio.google.com/apikey) for both fields.
 
-```json
-{"status":"ok","images":5000,"region_ready":true}
+```dotenv
+QA_ENABLED=true
+QA_API_KEY=your_gemini_api_key
+SEARCH_PLAN_API_KEY=your_gemini_api_key
 ```
 
-## 4. Tìm ảnh lần đầu
+The [environment template](.env.example) lists the model settings and options for search, detection, and Q&A. Keep API keys in your local `.env`. Extra keys (`QA_API_KEY_BACKUP`, `QA_API_KEY_BACKUP1` to `QA_API_KEY_BACKUP9`, `SEARCH_PLAN_API_KEY_BACKUP`) spread calls over several projects; the app moves to the next key when one hits a quota or returns 401.
 
-1. Nhập mô tả ảnh bằng tiếng Việt hoặc tiếng Anh rồi bấm **Tìm kiếm**. Dải **Quá trình suy nghĩ** hiện 5 bước, mỗi bước có thời gian và một dòng kết quả: **Hiểu câu → Tìm → Lọc điều kiện → Gemini kiểm → Phóng to**.
-2. Bấm vào bước **Hiểu câu** để xem cụm đối tượng và điều kiện Gemini tách ra. Bỏ chọn mục không cần rồi bấm **Tìm lại**.
-3. Ảnh có nhãn **Khớp**, **Một phần** hoặc **Không khớp** là ảnh đã được Gemini kiểm. Ảnh khớp được xếp lên đầu, ảnh không khớp xuống cuối, ảnh chưa kiểm giữ thứ tự tìm kiếm. Muốn kiểm tiếp, bấm **Kiểm thêm 4 ảnh** trong bước Gemini kiểm.
-4. Mở một ảnh để xem lý do, trạng thái từng yêu cầu và vùng bằng chứng. Dải **Khung lân cận cùng giờ** (hoặc phím ← →) giúp xác nhận đúng sự kiện trước khi nộp.
-5. Không có Gemini thì chọn **Nhập điều kiện thủ công**. Ví dụ: nhập `A man in a striped sweater opens a refrigerator` vào **Mô tả toàn cảnh bằng tiếng Anh**, bấm **Thêm cụm** hai lần để nhập `man in a striped sweater` và `refrigerator`, rồi bấm **Áp dụng thay đổi** và **Tìm lại**.
+To run on another machine, copy the key lines from your `.env` into the new machine's `.env`. The app never shows keys in the browser.
 
-Một sự kiện trên DRES thường gồm nhiều khung hình liên tiếp, và nộp một khung bất kỳ trong đó là được tính đúng. Với điều kiện "không có người", ảnh có vùng người trong chỉ mục vùng bị loại; các ảnh còn lại hiện **Chưa kiểm tra** vì chỉ mục vùng không đủ để khẳng định không có ai. Các điều kiện đếm khác hiện **Chưa kiểm tra** trừ khi bật `SEARCH_DETECTION_ENABLED`.
+### 4. Choose the model (optional)
 
-Mặc định chương trình dùng DRES demo tại cổng 8090. Khi thử nút gửi ảnh, dùng Run ID `00000000-0000-4000-8000-000000005000`. Phản hồi đến từ máy chủ demo.
+**Cấu hình LLM** in the header sets the provider and model for KIS and QA separately: Gemini API, a local Ollama, or any OpenAI-compatible server. **Kiểm tra khởi tạo** sends one test request before you save. The choice is stored in `runtime-data/llm-ui-config.json`, never in `.env`.
 
-## Cấu hình tùy chọn
+Ollama is found on its own: the dialog checks the URL in `.env`, then `OLLAMA_HOST`, then `127.0.0.1:11434`, lists the installed models (models that read images first, which QA needs) and fills in the model and base URL when you pick Ollama. To use it, install [Ollama](https://ollama.com/download), run `ollama pull qwen2.5vl:7b`, and reopen the dialog.
 
-**Gemini.** Chế độ tìm thủ công nhận mô tả tiếng Anh và điều kiện do bạn nhập. Để Gemini tự phân tích câu tiếng Việt hoặc tiếng Anh, tạo `.env` từ mẫu nếu chưa có.
+## Asking questions
 
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
+| Question form | Example | What the app does |
+| --- | --- | --- |
+| A described moment, then a question | `Trong ảnh có một người cầm máy tính đưa thẳng vào camera, có tổng bao nhiêu người?` | Finds the frame showing that moment and answers about that frame. "Tổng" there counts everyone in the frame, not the whole session. |
+| A whole-session count | `Có bao nhiêu người tham gia buổi thu dữ liệu này?` | Compares people across about 18 frames chosen for coverage. Open **Xem đối tượng** to check each person's box; tiles marked "nghi trùng" may be the same person. This count varies between runs by a few people. |
+| The most people at once | `Có tối đa bao nhiêu người cùng xuất hiện trong bếp một lúc?` | Reads the most crowded frames and answers "at least N". |
 
-Trên macOS hoặc Linux, dùng `test -f .env || cp .env.example .env`. Mở `.env`, điền `SEARCH_PLAN_API_KEY` bằng khóa của bạn rồi khởi động lại web. Có thể đặt `SEARCH_PLAN_MODEL` theo model mà khóa truy cập được. Nếu Gemini lỗi, dùng **Nhập điều kiện thủ công**.
+Clicking a person or object under **Xem đối tượng** opens its frame with only that box. In search results, the image viewer splits its checks into tabs: **Kiểm chứng** (Gemini's verdict and each condition), **Điều kiện** (matched regions) and **Lân cận** (nearby frames, also ← →).
 
-**Gemini dự phòng.** Đặt thêm `QA_API_KEY_BACKUP` và tùy ý `QA_API_KEY_BACKUP1` … `QA_API_KEY_BACKUP9` (và `SEARCH_PLAN_API_KEY_BACKUP` nếu dùng khóa riêng cho phần tìm ảnh). Khi khóa đang dùng hết quota (429) hoặc quá tải (503), hệ thống lần lượt gọi lại bằng các khóa dự phòng với **cùng model**. Khóa hết quota được nghỉ 10 phút. Mỗi khóa nên thuộc một project khác nhau, vì các khóa cùng project dùng chung quota.
+## Cost and caching
 
-**Quota Gemini mỗi thao tác**
+Measured from `output/qa-api.log` (246 QA questions and 95 checked searches, retries and key fallbacks included):
 
-| Thao tác | Số lượt gọi |
-|---|---|
-| Một lần tìm ảnh | tối đa 4: phân tích câu, xếp ứng viên theo metadata (chỉ chữ), kiểm 4 ảnh đầu, phóng to bằng chứng |
-| Tìm lại đúng câu cũ | 0, lấy từ bộ nhớ tạm |
-| **Kiểm thêm 4 ảnh** | 1–2 |
-| Một câu hỏi đáp | tùy câu; dừng sớm khi đã đủ bằng chứng |
+| Request | Gemini calls | Time |
+| --- | --- | --- |
+| QA question | about 15 on average (median 9, 90% of questions at most 26) | median 56 s |
+| Whole-session people count | about 20 the first time, then 0 (the roster is saved) | about 20 to 30 s |
+| KIS search | 1 to understand the query + about 2.4 to check the top frames | a few seconds |
 
-Tắt công tắc **Gemini kiểm 4 ảnh đầu** dưới ô tìm để mỗi lần tìm chỉ tốn 1 lượt.
+Repeated requests reuse earlier results, which is why a question asked before returns almost at once:
 
-**QA.** Đặt `QA_ENABLED=true` trong `.env` và cấu hình nhà cung cấp theo các biến `QA_*` trong `.env.example`.
+| Cache | Kept in | Cleared by |
+| --- | --- | --- |
+| Search results | memory, 256 queries | restarting the app |
+| Query understanding (KIS) | `output/search-history-plans.sqlite3` | deleting the file |
+| Frame checks (KIS) | memory, 64 requests | restarting the app |
+| QA answers | memory, 128 answers for 10 minutes | waiting 10 minutes or restarting |
+| Whole-session roster | `runtime-data/qa-people-roster.json` | deleting the file |
 
-**Hỏi đáp.** Tab **Hỏi đáp** hiện các bước đang chạy, thời gian, số ảnh đã đọc, và có nút **Dừng**. Grounding DINO dò người và vật trên CPU bằng tối đa 8 luồng, chạy song song với Gemini. Câu đếm người hoặc vật khác nhau có thanh kéo **ngưỡng cosine t** (`QA_DISTINCT_SIMILARITY_THRESHOLD`; 0,86 cho SigLIP 2, 0,76 cho bản cũ ViT-B-32, hiệu chỉnh lại khi đổi mô hình bằng `tools/calibrate_distinct_threshold.py`): kéo đến đâu, câu trả lời và các nhóm được tính lại đến đó, không gọi thêm Gemini. Nếu Gemini lỗi giữa chừng, câu trả lời dựa trên các ảnh đã đọc và có ghi chú giới hạn. Câu đếm người khác nhau chọn ảnh có người *chưa gặp* (theo vector vùng người) thay vì các ảnh giống câu hỏi nhất. Để bỏ hẳn bước dò DINO lúc hỏi, tính sẵn khung người và vector crop vào `data/person-crops` (`PERSON_CROPS_DIR`) bằng `tools/build_person_crops.py`, hoặc trên GPU Kaggle bằng `tools/make_person_crops_notebook.py`.
+To time a question again, change a word or clear the matching cache.
 
-**Nộp đáp án QA.** Trong tab **Hỏi đáp**, mở **Nộp đáp án QA**, nhập Run ID hoặc đường dẫn Viewer rồi bấm **Chọn**. Nhập đáp án ngắn gọn và bấm **Nộp đáp án**. Nút **Dùng làm đáp án** ở mỗi câu trả lời giúp đưa nội dung vào ô để chỉnh sửa trước khi nộp. Hệ thống kiểm tra task hiện tại là QA (tên loại task chứa “question”, “answer”, “QA” hoặc “Q&A”) và gửi một trường `text`. Đáp án QA do giáo viên **chấm tay**: nộp xong chỉ hiện **ĐÃ NỘP** kèm giờ nộp, không có kết quả đúng/sai. Danh sách đáp án đã nộp cho task hiện tại hiện ngay dưới ô nộp; nộp lại cùng đáp án hoặc nộp thêm sẽ có cảnh báo. Khi task đang chạy là QA, nút nộp ảnh bị tắt.
+## Submit answers to DRES
 
-**Đáp án ngắn.** Mỗi câu trả lời QA có thêm đáp án ngắn để nộp (ví dụ `4 người`, `màu nâu`); nút **Dùng làm đáp án** điền đáp án ngắn này.
+The launcher starts a mock DRES server on port 8090 by default. Use the demo Run ID for the task you want to try.
 
-**Nộp ảnh (KIS).** Ảnh được nộp với tên `day1_Kitchen_<tên file không đuôi>` trong collection `castle5000`. DRES trả kết quả ngay: **ĐÚNG** (đã có điểm, không cần nộp thêm), **SAI** (bị trừ điểm, có thể nộp ảnh khác), **ĐANG CHỜ CHẤM**. Các lỗi 400/404/412 hiện kèm cách xử lý theo hướng dẫn DRES (chưa có task, sai tên ảnh, sai Run ID, đã nộp ảnh này rồi).
+| Task | Demo Run ID | Submission |
+| --- | --- | --- |
+| KIS | `00000000-0000-4000-8000-000000005000` | Submit a selected frame. DRES returns its status. |
+| QA | `00000000-0000-4000-8000-000000005001` | Review and submit a short text answer. The competition uses manual grading for QA. |
 
-Để kiểm thử trên DRES demo, dùng Run ID `00000000-0000-4000-8000-000000005001` cho task QA. Đây là môi trường giả lập cục bộ. Để dùng DRES cuộc thi, chạy cấu hình DRES thật ở mục bên dưới và đăng nhập bằng tài khoản do ban tổ chức cấp.
+For a real DRES instance, set `DRES_BASE_URL`, `DRES_EVALUATION_ID`, and `SESSION_SECRET` in `.env`. Add `--real-dres` to the startup command and sign in with the account supplied by the organizers.
 
-Trong chế độ hỏi tự động, QA tách điều kiện chọn cảnh khỏi phép xử lý, sau đó kiểm tra từng điều kiện trên ảnh. Khi trả lời số đếm, bấm ảnh bằng chứng để xem các vùng được tính. Câu hỏi tổng số người áp dụng cho người nhìn thấy trong phạm vi ảnh. Nếu danh mục phát hiện có sẵn, QA rà danh mục để chọn ảnh đối chiếu và ghi rõ mức bao phủ. Kết quả tự động có thể báo số tối thiểu dựa trên một ảnh có nhiều người xuất hiện đồng thời.
+## Data and code
 
-Để trả tổng số người khác nhau trên một phạm vi đã kiểm duyệt, dùng `QA_PEOPLE_CATALOG_PATH` trỏ tới một tệp JSON cục bộ. Tệp cần có một mục cho **mọi ảnh trong phạm vi**, kể cả ảnh không có người. Dùng cùng mã ẩn danh cho cùng một người qua các ảnh, với tọa độ `[x1, y1, x2, y2]` trong khoảng 0 đến 1 trên ảnh gốc. Ví dụ định dạng:
+| Path | What it contains |
+| --- | --- |
+| [`frontend/`](frontend/) | The one web UI (served at `/search-v2/`): search, Q&A, evidence inspection and submission |
+| [`backend/app/`](backend/app/) | FastAPI routes, retrieval, QA, and the DRES client |
+| [`runtime/castle5000-media.zip`](runtime/castle5000-media.zip) | 5,000 images and their thumbnails |
+| [`runtime/castle5000-siglip2.zip`](runtime/castle5000-siglip2.zip) | Whole-image FAISS index, SigLIP 2 region index, and precomputed image descriptions |
+| [`tools/start_local.py`](tools/start_local.py) | Local startup and archive extraction. Pass `--prepare` to extract the data without starting the app. |
+| [`tools/package_release.py`](tools/package_release.py) | Rebuilds runtime archives from prepared data |
 
-```json
-{
-  "images": {
-    "08_1002.jpg": [{"label": "P1", "box": [0.1, 0.2, 0.4, 0.9]}],
-    "08_1010.jpg": []
-  }
-}
-```
+The legacy release uses CLIP ViT-B/32 and RegionCLIP. The launcher uses it when the SigLIP 2 archive is unavailable and the legacy archives and weights are present.
 
-Danh mục này cần được rà thủ công trước khi sử dụng. Khởi động lại ứng dụng sau khi cập nhật tệp. Hai bản ghi trong ví dụ chỉ minh họa định dạng.
+## Troubleshooting
 
-**DRES thật.** Đặt `DRES_BASE_URL`, `DRES_EVALUATION_ID` và `SESSION_SECRET` trong `.env`, rồi thêm `--real-dres` vào lệnh chạy. Dùng tài khoản DRES được cấp. Giữ khóa và cấu hình riêng trong `.env`.
+| Symptom | What to check |
+| --- | --- |
+| A ZIP is missing or only contains a Git LFS pointer | Repeat the selective `git lfs pull` from the repository directory. |
+| Port 8000 or 8090 is already in use | Add `--port 8005 --dres-port 8095` to the launcher command and open the URL printed in the terminal. |
+| The region index is unavailable | Check the launcher output and confirm both archives downloaded and extracted. |
+| Gemini returns 429 or 503 | Check quota or service availability, or add backup keys. You can keep searching with manual conditions while Gemini is unavailable. |
+| A Gemini key returns 401 | The key is invalid or revoked. Replace it in `.env`; the app already skips to the next key. |
+| An answer looks stale after a code change | Clear the cache that holds it (see Cost and caching). |
 
-**Tinh chỉnh**
+## Credits
 
-| Biến trong `.env` | Mặc định | Ý nghĩa |
-|---|---|---|
-| `SEARCH_VERIFY_IMAGES` | 4 | Số ảnh đầu Gemini tự kiểm sau mỗi lần tìm |
-| `SEARCH_DETECTION_ENABLED` | false | Chạy Grounding DINO cho điều kiện đếm khi tìm ảnh (chậm trên CPU) |
-| `SEARCH_PLAN_TIMEOUT_S` | 20 | Thời gian chờ Gemini phân tích câu |
-| `QA_CONCURRENCY` | 1 | Số câu hỏi đáp chạy cùng lúc; 2 phù hợp máy 8 nhân |
-| `QA_AUTO_TIMEOUT_S` | 180 | Thời gian tối đa cho một câu hỏi đáp (tối đa 300) |
-| `QA_EARLY_STOP` | true | Dừng đọc ảnh khi đã đủ bằng chứng |
-| `QA_DISTINCT_SIMILARITY_THRESHOLD` | 0,86 (SigLIP 2) | Ngưỡng ghép cùng một người hoặc vật giữa các ảnh |
-| `SEARCH_METADATA_WEIGHT` | 0,5 | Trọng số điểm khớp metadata cộng vào điểm SigLIP; 0 để tắt |
-| `IMAGE_METADATA_DIR` | `data/image-metadata` | Thư mục metadata; thiếu thì tìm bằng SigLIP như cũ |
-| `SEARCH_ONE_PER_EVENT` | true | Mỗi sự kiện (các khung cùng giờ cách nhau ≤ `SEARCH_EVENT_WINDOW_S` giây, mặc định 14) chỉ hiện khung tốt nhất; khung còn lại xem ở dải **Khung lân cận** |
-| `SEARCH_METADATA_RERANK` | true | Trước khi Gemini nhìn 4 ảnh đầu, một lượt gọi chỉ bằng chữ xếp lại tối đa 50 ứng viên theo metadata |
-| `QA_METADATA_RERANK` | true | Câu hỏi về một cảnh lấy 50 ứng viên, xếp lại theo metadata rồi mới đọc ảnh |
-| `QA_USE_KIS_SEARCH` | true | QA tìm cảnh bằng chính bộ tìm ảnh (hiểu câu, tìm theo vùng có điều kiện và metadata, xếp lại bằng metadata) rồi mới đọc ảnh để đếm hoặc trả lời |
-| `QA_KIS_VERIFY` | false | Chạy thêm bước Gemini kiểm ảnh và phóng to của tìm ảnh bên trong QA (chậm hơn, QA vốn tự đọc ảnh) |
-| `QA_PEOPLE_ROSTER` | true | Câu "bao nhiêu người khác nhau tham gia": lấy khung đông người nhất làm mốc, so từng khung khác với mốc rồi gộp người mới; khung được chọn từ metadata toàn bộ ảnh |
-| `QA_ROSTER_FRAMES` | 24 | Số khung dùng cho phép điểm danh trên (mỗi khung thêm một lượt gọi chạy song song) |
-| `DETECTION_THREADS` | 0 | Số luồng CPU cho Grounding DINO; 0 là số nhân thật, tối đa 8 |
-
-## Dữ liệu đi kèm
-
-| Tệp trong `runtime/` | Nội dung |
-|---|---|
-| `castle5000-media.zip` | 5.000 ảnh gốc và 5.000 ảnh thu nhỏ có cùng tên với ảnh gốc |
-| `castle5000-siglip2.zip` | Bản hiện tại: chỉ mục SigLIP 2 toàn ảnh, chỉ mục vùng SigLIP 2 và metadata từng ảnh |
-| `castle5000-indexes.zip`, `open_clip_model.safetensors` | Bản cũ (CLIP ViT-B/32 + RegionCLIP), chỉ dùng khi thiếu `castle5000-siglip2.zip` |
-
-Trình chạy tự chọn bản hiện tại khi có `castle5000-siglip2.zip` (dòng `Release: siglip2` trong terminal). Sau khi xây lại chỉ mục hoặc gộp metadata mới, chạy `python tools/package_release.py` để đóng gói lại. Bạn có thể chạy `tools/start_local.py --prepare` với Python để chỉ giải nén. Thư mục `runtime-data/` được tạo tự động.
-
-`docker-compose.yml` dành cho môi trường đã có DRES và proxy HTTPS trên cùng mạng Docker. Giải nén bằng `--prepare` và đặt cấu hình DRES trước khi khởi động dịch vụ. Proxy chuyển tiếp đến cổng 5000 của container.
-
-GitHub tính lượt tải các tệp trên vào hạn mức Git LFS của chủ repo. [Cách GitHub tính dung lượng Git LFS](https://docs.github.com/en/billing/concepts/product-billing/git-lfs)
-
-## Khi gặp lỗi
-
-- **Thiếu tệp Git LFS hoặc ZIP quá nhỏ**. Chạy `git lfs install` rồi lệnh `git lfs pull --include=...` ở mục 2 trong thư mục clone.
-- **Cổng đang được dùng**. Thêm `--port 8005 --dres-port 8095` vào lệnh chạy rồi mở [trang ở cổng 8005](http://127.0.0.1:8005/search-v2/).
-- **Chỉ mục chưa sẵn sàng**. Đọc thông báo trong terminal và kiểm tra [trạng thái nạp chỉ mục](http://127.0.0.1:8000/health). Cấu hình chạy này cần thấy `images: 5000` và `region_ready: true` trước khi tìm.
-- **Gemini báo lỗi cấu hình**. Kiểm tra `SEARCH_PLAN_API_KEY` và `SEARCH_PLAN_MODEL` hoặc dùng phần chỉnh mô tả tiếng Anh.
-- **Gemini 503 (quá tải) hoặc 429 (hết quota)**. 503 thường tự hết sau ít giây; bấm **Kiểm lại** hoặc hỏi lại. Với 429, thêm `QA_API_KEY_BACKUP` hoặc tắt công tắc kiểm tra bằng Gemini. Phần tìm ảnh bằng SigLIP 2 và metadata vẫn chạy khi Gemini lỗi.
-
-Phần tích hợp DRES kế thừa từ [castle5000_contest](https://github.com/linh222/castle5000_contest). Mô hình tìm kiếm: [SigLIP 2 SO400M/16 384](https://huggingface.co/timm/ViT-SO400M-16-SigLIP2-384) (bản cũ dùng [LAION OpenCLIP ViT-B/32](https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K)). Metadata ảnh do Gemini 3.1 Flash-Lite viết.
+The DRES integration builds on [`castle5000_contest`](https://github.com/linh222/castle5000_contest). The current release uses [SigLIP 2 SO400M/16 384](https://huggingface.co/timm/ViT-SO400M-16-SigLIP2-384). See [third-party notices](THIRD_PARTY_NOTICES) for model credits and license terms.

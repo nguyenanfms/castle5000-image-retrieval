@@ -238,11 +238,15 @@ class SearchVerifier:
         self.settings = settings
         self.qa_service = qa_service
         self.engine = engine
+        self.client_override = None
         self.cache = OrderedDict()
         self.cache_size = cache_size
 
+    def _client(self):
+        return self.client_override or getattr(self.qa_service, "client", None)
+
     def ready(self):
-        client = getattr(self.qa_service, "client", None)
+        client = self._client()
         return bool(client is not None and client.is_ready() and hasattr(client, "structured"))
 
     async def metadata_order(self, query, details, image_ids, keep):
@@ -255,7 +259,7 @@ class SearchVerifier:
         if key in self.cache:
             return self.cache[key]
         description = query + ("" if not details else " | " + " | ".join(details))
-        result = await rerank(getattr(self.qa_service, "client", None), store, description, image_ids, keep)
+        result = await rerank(self._client(), store, description, image_ids, keep)
         if result[1]:
             self.cache[key] = result
         return result
@@ -357,7 +361,7 @@ class SearchVerifier:
         }
         prompt = "Return ONLY JSON matching output_schema.\n" + json.dumps(task, ensure_ascii=False)
         try:
-            raw = await structured_call(self.qa_service.client, prompt, crops, deadline, ZOOM_SCHEMA) if crops else {}
+            raw = await structured_call(self._client(), prompt, crops, deadline, ZOOM_SCHEMA) if crops else {}
         except QAClientError as exc:
             log.warning("search_verify_zoom_failed error=%s", type(exc).__name__)
             raw = {}
@@ -425,7 +429,7 @@ class SearchVerifier:
                                           "boxes": [{"label": "str", "box_2d": [0, 0, 1000, 1000]}]}]},
         }
         prompt = "Return ONLY JSON matching output_schema.\n" + json.dumps(task, ensure_ascii=False)
-        raw = await structured_call(self.qa_service.client, prompt, evidence, deadline, VERIFY_SCHEMA)
+        raw = await structured_call(self._client(), prompt, evidence, deadline, VERIFY_SCHEMA)
         whole = next((r["id"] for r in requirements if r["text"].startswith("Whole description")), None)
         # A missing or malformed decision needs another attempt, even if the row has a box.
         images = raw.get("images") if isinstance(raw, dict) else None

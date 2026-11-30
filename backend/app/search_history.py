@@ -44,14 +44,32 @@ def read_events(path: Path) -> dict[int, dict]:
         }
 
 
-def history_page(path: Path, owner: str, before: int | None) -> dict:
+def history_page(path: Path, owner: str, before: int | None, kind: str | None = None) -> dict:
     if not path.exists():
-        return {"events": [], "next": None}
+        return {"events": [], "summary": None, "counts": {"total": 0, "kis": 0, "qa": 0}, "next": None}
+    kind_filter = ""
+    params: list = [owner, before, before]
+    if kind == "qa":
+        kind_filter = " AND endpoint = '/api/qa'"
+    elif kind == "kis":
+        kind_filter = " AND endpoint != '/api/qa'"
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        counts_row = db.execute(
+            """SELECT
+                 COUNT(*),
+                 SUM(CASE WHEN endpoint != '/api/qa' THEN 1 ELSE 0 END),
+                 SUM(CASE WHEN endpoint = '/api/qa' THEN 1 ELSE 0 END)
+               FROM search_events
+               WHERE json_extract(event_json, '$.owner') = ?""",
+            (owner,),
+        ).fetchone()
+        total_n = int(counts_row[0] or 0)
+        kis_n = int(counts_row[1] or 0)
+        qa_n = int(counts_row[2] or 0)
         rows = db.execute(
-            """SELECT id, timestamp, endpoint, event_json FROM search_events
-               WHERE json_extract(event_json, '$.owner') = ? AND (? IS NULL OR id < ?)
-               ORDER BY id DESC LIMIT 21""", (owner, before, before)
+            f"""SELECT id, timestamp, endpoint, event_json FROM search_events
+                WHERE json_extract(event_json, '$.owner') = ? AND (? IS NULL OR id < ?){kind_filter}
+                ORDER BY id DESC LIMIT 21""", params
         ).fetchall()
         labels = {}
         summary = None
@@ -68,7 +86,8 @@ def history_page(path: Path, owner: str, before: int | None) -> dict:
         event["expected_ids"] = json.loads(labels.get(ident, "[]"))
         event["metrics"] = _metrics(event.get("ranking") or [], event["expected_ids"])
         events.append(dict(event, history_id=ident, timestamp=timestamp, endpoint=endpoint))
-    return {"events": events, "summary": summary, "next": events[-1]["history_id"] if len(rows) > 20 else None}
+    return {"events": events, "summary": summary, "counts": {"total": total_n, "kis": kis_n, "qa": qa_n},
+            "next": events[-1]["history_id"] if len(rows) > 20 else None}
 
 
 def _metrics(ranking, labels):

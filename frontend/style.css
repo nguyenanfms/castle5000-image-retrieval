@@ -1438,6 +1438,55 @@ li[data-state="skip"] .thinking-dot { background:transparent; border:1.5px dashe
   .object-single { grid-template-columns:1fr; }
   .object-single .object-viewer-nav { display:none; }
 }
+/* Sub-query analysis panel: shows each QA sub-query branch, selected frames, and findings. */
+.qa-subqueries-panel { margin:8px 0 6px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:var(--panel); font-size:12px; }
+.qa-subqueries-panel > summary { cursor:pointer; font-weight:650; color:var(--accent); }
+.qa-subqueries-list { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+.qa-subquery-card { padding:8px 9px; border:1px solid var(--border); border-radius:8px; background:var(--panel-tint, rgba(0,0,0,.02)); display:flex; flex-direction:column; gap:5px; }
+.qa-subquery-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+.qa-subquery-head strong { font-size:12px; color:var(--text); }
+.qa-subquery-meta { padding:1px 7px; border-radius:999px; background:var(--accent-soft); color:var(--text); font-size:11px; font-weight:600; }
+.qa-subquery-query { margin:0; color:var(--muted); font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
+.qa-subquery-rationale { margin:0; color:var(--text); font-size:11.5px; line-height:1.35; }
+.qa-subquery-frames { display:flex; flex-wrap:wrap; gap:6px; }
+.qa-subquery-thumb { display:inline-flex; flex-direction:column; align-items:center; gap:2px; padding:3px; border:1px solid var(--border); border-radius:6px; background:var(--panel); cursor:pointer; color:var(--text); font-size:10px; }
+.qa-subquery-thumb.is-matched { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.qa-subquery-thumb img { width:72px; height:48px; object-fit:cover; border-radius:4px; display:block; }
+.qa-subquery-summary { margin:0; font-size:11.5px; color:var(--text); line-height:1.4; }
+
+/* Separated KIS/QA history pages & totals, plus in-UI LLM config modal */
+.history-page-nav { display:flex; gap:8px; margin:8px 0 10px; flex-wrap:wrap; border-bottom:1px solid #334155; padding-bottom:8px; }
+.history-page-btn { padding:6px 14px; border:1px solid #475569; border-radius:8px; background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12.5px; font-weight:650; }
+.history-page-btn.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+.history-totals { margin:6px 0 2px; font-size:12.5px; font-weight:650; color:#f8fafc; }
+.history-page-summary { margin:4px 0; font-size:13px; font-weight:700; color:#e2e8f0; }
+.history-page-status, #history-metrics { color:#cbd5e1; font-size:12px; }
+.history-list details { padding:.85rem 0; border-top:1px solid #475569; }
+.history-list summary { cursor:pointer; overflow-wrap:anywhere; color:#f1f5f9; }
+.history-list ol { max-height:14rem; overflow:auto; }
+.history-kind { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:700; margin-right:4px; }
+.history-kind.is-kis { background:#1e3a8a; color:#dbeafe; }
+.history-kind.is-qa { background:#065f46; color:#d1fae5; }
+.history-qa-answer { margin:6px 0 4px; font-size:12.5px; line-height:1.45; color:#f8fafc; }
+.history-qa-evidence { margin:2px 0 6px; font-size:11.5px; color:#cbd5e1; }
+
+#llm-config-dialog { width:min(780px, 94vw); border:1px solid var(--border); border-radius:12px; padding:16px; background:var(--panel); color:var(--text); }
+#llm-config-dialog header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; }
+#llm-config-dialog header h2 { margin:0; font-size:16px; }
+.llm-intro { margin:0 0 12px; font-size:12.5px; color:var(--muted); }
+.llm-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px; }
+.llm-card { border:1px solid var(--border); border-radius:10px; padding:12px; background:var(--panel-tint, rgba(0,0,0,.02)); display:flex; flex-direction:column; gap:8px; }
+.llm-card h3 { margin:0; font-size:13.5px; color:var(--accent); }
+.llm-card label { display:flex; flex-direction:column; gap:3px; font-size:12px; font-weight:600; }
+.llm-card input, .llm-card select { padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--text); font-size:12.5px; }
+.llm-key-note { margin:0; font-size:11px; color:var(--muted); }
+.llm-status { margin:0; font-size:12px; min-height:18px; }
+.llm-status.is-ok { color:#147a4c; font-weight:600; }
+.llm-status.is-err { color:#c0392b; font-weight:600; }
+.llm-status.is-warn { color:#b36b00; font-weight:600; }
+.llm-status.is-busy { color:var(--muted); }
+.llm-card-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
+.llm-dialog-footer { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border); }
 /* Compact processing details: plan as chips and short lines, one line per observed image. */
 .qa-plan-compact { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--text); }
 .qa-plan-compact p { margin:0; line-height:1.45; }
@@ -1514,3 +1563,22 @@ li[data-state="skip"] .thinking-dot { background:transparent; border:1.5px dashe
 .history-grade input { min-width:10rem; padding:.45rem; }
 .history-grade output { width:100%; }
 #history-metrics { font-weight:600; }
+
+/* Lightbox checks as small tabs: one panel at a time instead of stacked disclosures. */
+.inspector-tabs { padding:0; border-bottom:0; background:transparent; flex-wrap:nowrap; }
+.inspector-tabs[hidden], .inspector-tabs button[hidden] { display:none; }
+.inspector-tabs button { flex:1 1 auto; white-space:nowrap; padding:7px 6px; display:inline-flex; align-items:center; justify-content:center; gap:5px; background:var(--panel-tint); }
+.inspector-tabs #image-review-state { float:none; }
+.search-v2 [role="tabpanel"].is-tabbed > summary { display:none; }
+.search-v2 [role="tabpanel"].is-tabbed { border-top:0; padding-top:0; }
+.search-v2 [role="tabpanel"].is-inactive { display:none; }
+/* "Random Retrieval" with its tagline; the tagline yields first when the header gets narrow. */
+.brand-tagline { display:block; font-size:11px; font-weight:500; letter-spacing:.02em; color:var(--muted); margin-top:1px; }
+.search-v2 .search-header h1 { line-height:1.15; }
+#login-form h1 .brand-tagline { font-size:13px; margin-top:4px; }
+@media (max-width: 1000px) { .search-v2 .search-header .brand-tagline { display:none; } }
+/* Between tablet and laptop widths the account bar ran over the mode tabs: give it its own row. */
+@media (max-width: 1100px) and (min-width: 601px) {
+  .search-v2 .search-header { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; row-gap: 8px; }
+  .search-v2 .search-header .statusbar { grid-row: 2; grid-column: 1 / -1; justify-content: flex-end; }
+}

@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Castle Search</title>
+  <title>Random Retrieval · from Text to Random Image</title>
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
-  <link rel="stylesheet" href="/style.css?v=castle-v2-metrics-2" />
+  <link rel="stylesheet" href="/style.css?v=castle-v2-history-7" />
 </head>
 <body>
   <main>
     <section id="login-view">
       <form id="login-form">
-        <h1>Castle Search</h1>
+        <h1><span class="brand-name">Random Retrieval <small class="brand-tagline">from Text to Random Image</small></span></h1>
         <fieldset id="login-mode" class="login-mode">
           <legend>Chế độ</legend>
           <label class="login-mode-option">
@@ -39,9 +39,10 @@
 
     <section id="search-view" hidden>
       <header class="search-header">
-        <h1>Castle Search</h1>
+        <h1 title="Random Retrieval from Text to Random Image"><span class="brand-name">Random Retrieval <small class="brand-tagline">from Text to Random Image</small></span></h1>
         <div class="search-navigation">
           <button type="button" id="open-history">Nhật ký</button>
+          <button type="button" id="open-llm-config">Cấu hình LLM</button>
           <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Chế độ tra cứu">
             <button type="button" id="tab-search-btn" class="tab-btn active" role="tab" aria-selected="true">Tìm ảnh</button>
             <button type="button" id="tab-retrieval-qa-btn" class="tab-btn" role="tab" aria-selected="false" hidden>Hỏi đáp</button>
@@ -269,17 +270,22 @@
         <p id="lightbox-id" class="lightbox-id"></p>
         <button id="inspector-close" type="button" hidden>Đóng</button>
       </div>
-      <details id="image-review" class="image-segment" hidden>
-        <summary>Kiểm chứng LLM <span id="image-review-state"></span></summary>
+      <div id="inspector-tabs" class="qa-evidence-tabs inspector-tabs" role="tablist" aria-label="Kiểm chứng ảnh" hidden>
+        <button type="button" role="tab" data-panel="image-review" aria-controls="image-review" title="Kiểm chứng bằng LLM">Kiểm chứng <span id="image-review-state"></span></button>
+        <button type="button" role="tab" data-panel="region-disclosure" aria-controls="region-disclosure">Điều kiện</button>
+        <button type="button" role="tab" data-panel="lightbox-neighbors" aria-controls="lightbox-neighbors" title="Khung lân cận cùng giờ · phím ← → để chuyển khung">Lân cận</button>
+      </div>
+      <details id="image-review" class="image-segment" role="tabpanel" hidden>
+        <summary>Kiểm chứng LLM</summary>
         <section id="lightbox-verify" class="verify-panel"></section>
       </details>
-      <details id="lightbox-neighbors" class="neighbor-strip" aria-label="Khung hình lân cận" hidden>
+      <details id="lightbox-neighbors" class="neighbor-strip" role="tabpanel" aria-label="Khung hình lân cận" hidden>
         <summary class="neighbor-title">Khung lân cận cùng giờ <small>(phím ← →)</small></summary>
         <div id="lightbox-neighbor-list" class="neighbor-list"></div>
       </details>
-      <button type="button" id="lightbox-open-chat-btn" class="qa-link-btn" hidden>Hỏi về ảnh này</button>
-      <details id="region-disclosure" class="image-segment"><summary>Vùng ảnh và điều kiện</summary>
+      <details id="region-disclosure" class="image-segment" role="tabpanel"><summary>Vùng ảnh và điều kiện</summary>
       <div id="search-region-evidence" hidden></div></details>
+      <button type="button" id="lightbox-open-chat-btn" class="qa-link-btn" hidden>Hỏi về ảnh này</button>
       <button id="matched-toggle" type="button" aria-pressed="false" hidden>Xem vùng khớp truy vấn</button>
       <div id="matched-description" hidden></div>
 
@@ -331,9 +337,78 @@
 
   <dialog id="history-dialog" aria-labelledby="history-title">
     <header><h2 id="history-title">Nhật ký truy vấn</h2><button type="button" id="close-history">Đóng</button></header>
-    <p id="history-metrics" aria-live="polite"></p><p id="history-status" role="status"></p><section id="history-list"></section>
-    <button type="button" id="more-history" hidden>Xem thêm</button>
+    <p id="history-totals" class="history-totals" aria-live="polite"></p>
+    <div id="history-page-nav" class="history-page-nav" role="tablist" aria-label="Chọn trang nhật ký">
+      <button type="button" class="history-page-btn active" data-history-page="kis" role="tab" aria-selected="true">Trang KIS · Tìm ảnh</button>
+      <button type="button" class="history-page-btn" data-history-page="qa" role="tab" aria-selected="false">Trang QA · Hỏi đáp</button>
+    </div>
+    <section id="history-page-kis" class="history-page" role="tabpanel" aria-label="Trang nhật ký KIS">
+      <p id="history-kis-summary" class="history-page-summary"></p>
+      <p id="history-metrics" aria-live="polite"></p>
+      <p id="history-kis-status" class="history-page-status" role="status"></p>
+      <div id="history-kis-list" class="history-list"></div>
+      <button type="button" id="more-history-kis" hidden>Xem thêm lượt KIS</button>
+    </section>
+    <section id="history-page-qa" class="history-page" role="tabpanel" aria-label="Trang nhật ký QA" hidden>
+      <p id="history-qa-summary" class="history-page-summary"></p>
+      <p id="history-qa-status" class="history-page-status" role="status"></p>
+      <div id="history-qa-list" class="history-list"></div>
+      <button type="button" id="more-history-qa" hidden>Xem thêm lượt QA</button>
+    </section>
   </dialog>
-  <script src="/app.js?v=castle-v2-metrics-2"></script>
+
+  <dialog id="llm-config-dialog" aria-labelledby="llm-config-title">
+    <header><h2 id="llm-config-title">Cấu hình LLM / Gemini</h2><button type="button" id="close-llm-config">Đóng</button></header>
+    <p class="llm-intro">Chọn mô hình (Gemini API, Ollama nội bộ hoặc OpenAI-compatible) riêng cho KIS và QA, rồi bấm <b>Kiểm tra khởi tạo</b> trước khi lưu. API key lấy từ <code>.env</code>; model Ollama trên máy được tự tìm.</p>
+    <datalist id="llm-model-presets">
+      <option value="gemini-3.5-flash-lite"></option>
+      <option value="gemini-2.5-flash"></option>
+      <option value="qwen2.5vl:7b"></option>
+      <option value="llava:7b"></option>
+    </datalist>
+    <div class="llm-grid">
+      <section class="llm-card" aria-label="Cấu hình KIS">
+        <h3>KIS · Tìm kiếm &amp; Kiểm chứng ảnh</h3>
+        <label>Nhà cung cấp
+          <select id="llm-kis-provider">
+            <option value="gemini">Gemini API</option>
+            <option value="ollama">Ollama (Local LLM)</option>
+            <option value="openai_compatible">OpenAI-compatible API</option>
+          </select>
+        </label>
+        <label>Model <input id="llm-kis-model" type="text" list="llm-model-presets" placeholder="gemini-3.5-flash-lite" /></label>
+        <label>Base URL <input id="llm-kis-url" type="url" placeholder="https://generativelanguage.googleapis.com/v1beta" /></label>
+        <p id="llm-kis-key-note" class="llm-key-note"></p>
+        <p id="llm-kis-status" class="llm-status" role="status"></p>
+        <div class="llm-card-actions">
+          <button type="button" id="llm-kis-test">Kiểm tra khởi tạo KIS</button>
+          <button type="button" id="llm-kis-save">Lưu KIS</button>
+        </div>
+      </section>
+      <section class="llm-card" aria-label="Cấu hình QA">
+        <h3>QA · Hỏi đáp &amp; Sub-queries</h3>
+        <label>Nhà cung cấp
+          <select id="llm-qa-provider">
+            <option value="gemini">Gemini API</option>
+            <option value="ollama">Ollama (Local LLM)</option>
+            <option value="openai_compatible">OpenAI-compatible API</option>
+          </select>
+        </label>
+        <label>Model <input id="llm-qa-model" type="text" list="llm-model-presets" placeholder="gemini-3.5-flash-lite" /></label>
+        <label>Base URL <input id="llm-qa-url" type="url" placeholder="https://generativelanguage.googleapis.com/v1beta" /></label>
+        <p id="llm-qa-key-note" class="llm-key-note"></p>
+        <p id="llm-qa-status" class="llm-status" role="status"></p>
+        <div class="llm-card-actions">
+          <button type="button" id="llm-qa-test">Kiểm tra khởi tạo QA</button>
+          <button type="button" id="llm-qa-save">Lưu QA</button>
+        </div>
+      </section>
+    </div>
+    <footer class="llm-dialog-footer">
+      <button type="button" id="llm-test-both">Kiểm tra cả hai</button>
+      <button type="button" id="llm-save-all">Lưu tất cả</button>
+    </footer>
+  </dialog>
+  <script src="/app.js?v=castle-v2-history-9"></script>
 </body>
 </html>

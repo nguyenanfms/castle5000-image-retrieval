@@ -74,6 +74,9 @@ def _event(endpoint: str, request: Request, payload: dict, result: dict) -> dict
         "status": result.get("status"),
         "answer": result.get("answer"),
         "short_answer": result.get("short_answer"),
+        "sub_query_count": len(result.get("sub_query_analyses") or []),
+        "examined_count": result.get("examined_count"),
+        "searched_count": result.get("searched_count"),
         "ranking": _image_ranking(rows) if isinstance(rows, list) else None,
         "evidence_ids": [item["image_id"] for item in _image_ranking(result.get("evidence", []))],
     }

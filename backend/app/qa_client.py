@@ -317,6 +317,20 @@ def quota_cooldown(resp) -> float:
     return min(max(seconds, 10.0), 300.0)
 
 
+def gemini_key_rejected(response: httpx.Response) -> bool:
+    if response.status_code in (401, 403):
+        return True
+    if response.status_code != 400:
+        return False
+    try:
+        details = response.json().get("error", {}).get("details", [])
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(details, list) and any(
+        isinstance(detail, dict) and detail.get("reason") == "API_KEY_INVALID" for detail in details
+    )
+
+
 class GeminiQAClient(BaseQAClient):
     """Adapter for native Google Gemini generateContent REST API."""
 
@@ -331,10 +345,10 @@ class GeminiQAClient(BaseQAClient):
     ):
         self._base_url = (base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
         self._api_key = api_key.strip()
-        # Same model, further keys: tried in order when the active key is rate limited or overloaded.
         backups = [backup_api_key] if isinstance(backup_api_key, str) else list(backup_api_key or [])
         self._api_keys = [k for k in dict.fromkeys([self._api_key, *(b.strip() for b in backups)]) if k]
         self._key_cooldown_until = [0.0] * len(self._api_keys)
+        self._rejected_keys: set[int] = set()
         self._next_key = 0
         self._model = model.strip()
         self.model_version = self._model or "unconfigured"
@@ -356,6 +370,7 @@ class GeminiQAClient(BaseQAClient):
         start = self._next_key % count if count else 0
         self._next_key += 1
         indexes = [(start + i) % count for i in range(count)]
+        indexes = [i for i in indexes if i not in self._rejected_keys]
         return sorted(indexes, key=lambda i: self._key_cooldown_until[i] > now)
 
     async def aclose(self) -> None:
@@ -457,12 +472,17 @@ class GeminiQAClient(BaseQAClient):
         }
 
         order = self._key_order()
+        if not order:
+            raise QAClientError('qa_provider_auth', 'Các API key đã cấu hình đều bị Gemini từ chối.', 502)
         for position, key_index in enumerate(order):
             # An overload (503) hits single requests at random: while other keys remain, move on at once
             # instead of backing off on this key (3 tries with waits used up a 40 s budget on one key).
             last = position == len(order) - 1
             resp = await self._generate(payload, deadline, key_index, attempts=3 if last else 1)
-            if resp.status_code not in (429, 500, 502, 503):
+            rejected = gemini_key_rejected(resp)
+            if rejected:
+                self._rejected_keys.add(key_index)
+            elif resp.status_code not in (429, 500, 502, 503):
                 break
             if resp.status_code == 429:
                 # Skip this key for as long as Google asks: the day's quota is long, a per-minute
@@ -481,7 +501,7 @@ class GeminiQAClient(BaseQAClient):
             raise QAUnavailableError(f"Gemini API trả lỗi HTTP {resp.status_code}")
         if resp.status_code == 429:
             raise QAClientError('qa_provider_rate_limited', 'Gemini đã giới hạn lượt gọi hoặc quota (HTTP 429). Vui lòng kiểm tra quota của project hoặc thử lại sau.', 429)
-        if resp.status_code in (401, 403):
+        if rejected:
             raise QAClientError('qa_provider_auth', f'Gemini từ chối xác thực hoặc quyền truy cập (HTTP {resp.status_code}). Kiểm tra API key và quyền của project.', 502)
         if resp.status_code == 404:
             raise QAClientError('qa_provider_model', f'Gemini không tìm thấy model {self._model} hoặc endpoint (HTTP 404).', 502)

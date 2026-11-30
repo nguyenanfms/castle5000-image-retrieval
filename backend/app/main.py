@@ -16,6 +16,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .qa_kis import KisFinder
+from .llm_runtime import (apply_llm_config, find_local_models, get_llm_config_view, load_saved_llm_config,
+                          test_llm_connection)
 from .config import get_settings
 from .dres_client import DresClient
 from .gateway import DresGateway, GatewayError
@@ -43,6 +45,7 @@ from .schemas import (
 from .search import IndexNotBuiltError, SearchEngine
 from .search_history_route import SearchHistoryRoute
 from .search_history import history_page, history_path, save_relevance
+from .query_plan_cache import QueryPlanCache
 from .search_plan import SearchPlanError, SearchPlanner
 from .search_verify import SearchVerifier
 from .query_parser import split_query
@@ -107,7 +110,9 @@ async def lifespan(app: FastAPI):
     )
     app.state.search_limiter = RateLimiter(settings.rate_limit_per_min)
     app.state.plan_limiter = RateLimiter(settings.rate_limit_per_min)
-    app.state.search_planner = SearchPlanner(settings)
+    log_path = history_path()
+    query_plans = QueryPlanCache(log_path.with_name(log_path.stem + "-plans.sqlite3"))
+    app.state.search_planner = SearchPlanner(settings, plan_store=query_plans)
     app.state.submit_limiter = RateLimiter(settings.rate_limit_per_min)
     app.state.qa_limiter = RateLimiter(settings.qa_rate_limit_per_min)
     try:
@@ -120,11 +125,18 @@ async def lifespan(app: FastAPI):
     app.state.search_verifier = (SearchVerifier(settings, app.state.qa_service, app.state.search_engine)
                                  if app.state.qa_service is not None else None)
     if app.state.qa_service is not None:
+        app.state.qa_service.reasoning.plan_store = query_plans
         # QA uses the same scene search as image search (see qa_kis.py).
         app.state.qa_service.kis = KisFinder(app.state.search_planner, app.state.search_engine,
                                              app.state.search_verifier,
                                              verify_images=settings.search_verify_images,
                                              verify=settings.qa_kis_verify)
+    saved_llm = load_saved_llm_config(settings)
+    if saved_llm:
+        try:
+            await apply_llm_config(app, settings, saved_llm, persist=False)
+        except Exception as exc:
+            logger.warning("Saved UI LLM config ignored: %s", exc)
     app.state.verify_limiter = RateLimiter(settings.rate_limit_per_min)
     app.state.task_cache = _TaskCache()
     app.state.ready = True
@@ -201,9 +213,33 @@ def _require_session(request: Request) -> LocalSession:
 
 
 @app.get("/api/search-history")
-async def search_history(request: Request, before: int | None = None):
+async def search_history(request: Request, before: int | None = None, kind: str | None = None):
     _require_session(request)
-    return await asyncio.to_thread(history_page, history_path(), request.state.history_owner, before)
+    return await asyncio.to_thread(history_page, history_path(), request.state.history_owner, before, kind)
+
+
+@app.get("/api/llm-config")
+async def llm_config_get(request: Request):
+    _require_session(request)
+    return get_llm_config_view(request.app, settings)
+
+
+@app.get("/api/llm-config/local-models")
+async def llm_local_models(request: Request):
+    _require_session(request)
+    return await find_local_models(settings)
+
+
+@app.put("/api/llm-config")
+async def llm_config_put(body: dict, request: Request):
+    _require_session(request)
+    return await apply_llm_config(request.app, settings, body)
+
+
+@app.post("/api/llm-config/test")
+async def llm_config_test(body: dict, request: Request):
+    _require_session(request)
+    return await test_llm_connection(request.app, settings, body)
 
 
 class RelevanceInput(BaseModel):
@@ -413,7 +449,8 @@ async def qa_progress(conversation_id: str, request: Request):
     progress = service.reasoning.progress.get((_qa_owner(request, session), conversation_id), {})
     return {"stage": progress.get("stage", "idle"), "stages": progress.get("stages", []), "request_id": progress.get("request_id"),
             "image_ids": progress.get("image_ids", []), "examined_ids": progress.get("examined_ids", []),
-            "plan": progress.get("plan"), "observations": progress.get("observations", [])}
+            "plan": progress.get("plan"), "sub_query_analyses": progress.get("sub_query_analyses", []),
+            "observations": progress.get("observations", [])}
 
 
 class QAResetRequest(BaseModel):
@@ -450,7 +487,8 @@ async def qa_endpoint(req: QARequest, request: Request):
     if qa_service is None:
         raise QAError(503, "qa_unavailable", "Dịch vụ hỏi đáp hiện không khả dụng")
 
-    return await qa_service.answer(req, access_scope=_qa_owner(request, session))
+    return await qa_service.answer(req, access_scope=_qa_owner(request, session),
+                                   plan_owner=request.state.history_owner)
 
 
 @app.get('/api/evaluations')

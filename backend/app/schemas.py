@@ -321,6 +321,8 @@ class QAResponse(BaseModel):
     conversation_id: str | None = None
     question_type: str | None = None
     operation: str | None = None
+    plan_summary: dict | None = None
+    sub_query_analyses: list[dict] = Field(default_factory=list)
     examined_scope: dict = Field(default_factory=dict)
     claims: list[QAClaim] = Field(default_factory=list)
     identity_match_candidates: list[dict] = Field(default_factory=list)

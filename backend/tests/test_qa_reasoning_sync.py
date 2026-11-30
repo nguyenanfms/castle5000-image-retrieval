@@ -108,6 +108,32 @@ def test_scan_more_than_24_and_cache_verified_answer(tmp_path, monkeypatch):
     assert response.examined_count == len(ids) and response.status == 'insufficient_evidence'
 
 
+def test_reuses_interpretation_even_when_answer_cannot_be_cached(tmp_path, monkeypatch):
+    from app.query_plan_cache import QueryPlanCache
+
+    reasoner, service, _ = make_reasoner(tmp_path, monkeypatch, 6, 3)
+    path = tmp_path / 'plans.sqlite3'
+    reasoner.plan_store = QueryPlanCache(path)
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    question = 'Which image has the most people?'
+    first = run_inline(reasoner.answer(QARequest(question=question, conversation_id='a'),
+                                      'session-1', 'r1', time.monotonic()+30, versions,
+                                      plan_owner='account'))
+    assert first.status != 'answered'
+
+    # A server restart and a new chat keep the interpretation, even though the answer was incomplete.
+    restarted = ReasoningQA(service)
+    restarted.plan_store = QueryPlanCache(path)
+    run_inline(restarted.answer(QARequest(question=question.replace(' ', '  '), conversation_id='b'),
+                                'session-2', 'r2', time.monotonic()+30, versions,
+                                plan_owner='account'))
+    assert [stage for stage, _ in service.client.calls].count('planning') == 1
+    run_inline(restarted.answer(QARequest(question=question, answer_language='en', conversation_id='b'),
+                                'session-2', 'r3', time.monotonic()+30, versions,
+                                plan_owner='account'))
+    assert [stage for stage, _ in service.client.calls].count('planning') == 2
+
+
 def test_scan_limit_never_claims_full_coverage(tmp_path, monkeypatch):
     reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 26, 16)
     req = QARequest(question='Which image has the most people?', answer_language='en')
@@ -128,6 +154,19 @@ def test_verified_result_is_reused_only_for_same_owner(tmp_path, monkeypatch):
     assert first.status == 'answered' and second.cache_hit and len(service.client.calls) == calls
     third = run_inline(reasoner.answer(req, 'other', 'r3', time.monotonic()+30, versions))
     assert not third.cache_hit and len(service.client.calls) > calls
+
+
+def test_repeating_a_question_in_chat_keeps_its_plan(tmp_path, monkeypatch):
+    reasoner, service, _ = make_reasoner(tmp_path, monkeypatch, 3, 16)
+    service.client.corpus_aggregate = True
+    req = QARequest(question='How many images show people?', answer_language='en', conversation_id='chat')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    first = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert first.status == 'answered'
+    service.client.corpus_aggregate = False
+    second = run_inline(reasoner.answer(req, 'user', 'r2', time.monotonic()+30, versions))
+    assert second.answer == first.answer
+    assert [stage for stage, _ in service.client.calls].count('planning') == 1
 
 
 def test_corpus_aggregate_is_computed_and_all_images_verified(tmp_path, monkeypatch):
@@ -571,6 +610,19 @@ def test_repair_box_fixes_only_lossless_format_slips():
     assert row['count_visibility'] == 'partial'
 
 
+def test_observation_box_2d_converts_yx_axes_and_marks_invalid_boxes():
+    from app.qa_reasoning import repair_observation_regions
+
+    raw = {'observations': [{'count_visibility': 'complete', 'regions': [
+        {'label': 'P1', 'box_2d': [180, 475, 940, 650]},
+        {'label': 'P2', 'box_2d': [250, 610, 200, 710]},
+        {'label': 'P3', 'box': [.18, .475, .94, .65]},
+    ]}]}
+    row = repair_observation_regions(raw, require_box_2d=True)['observations'][0]
+    assert row['regions'] == [{'label': 'P1', 'box': [.475, .18, .65, .94]}]
+    assert row['count_visibility'] == 'partial'
+
+
 def test_metadata_ordered_maximum_reads_crowded_frames_and_answers(tmp_path, monkeypatch):
     """With image metadata, a maximum reads the most crowded frames first and is answered from them
     (verifying only frames that were read: unread frames have no evidence to re-check)."""
@@ -674,7 +726,7 @@ def _roster_setup(tmp_path, monkeypatch, people):
         if task['stage'] == 'rostering':
             seen.setdefault('calls', []).append(task['frames'])
             seen['options'] = options
-            return {'people': people(task)}
+            return {'assignments' if 'candidates' in task else 'people': people(task)}
         return await original(prompt, images, deadline)
     service.client.structured = structured
     return reasoner, seen
@@ -689,7 +741,7 @@ def test_people_roster_answers_the_session_count(tmp_path, monkeypatch):
             return ([{'appearance': 'woman in white', 'same_as': 'new'}, {'appearance': 'man', 'same_as': 'P1'}]
                     if frame in ('01.jpg', '05.jpg') else [{'appearance': 'man', 'same_as': 'P2'}])
         if 'candidates' in task:               # newcomers grouped across frames
-            return [{'label': 'P4', 'appearance': 'woman in white', 'image_ids': ['01.jpg', '05.jpg', 'made_up.jpg']}]
+            return [{'candidate_id': c['id'], 'person': 'N1'} for c in task['candidates']]
         return [{'label': f'P{i}', 'appearance': 'man', 'image_ids': [task['frames'][0]]} for i in range(1, 4)]
     reasoner, seen = _roster_setup(tmp_path, monkeypatch, people)
     req = QARequest(question='How many different people took part?', answer_language='en')
@@ -699,7 +751,27 @@ def test_people_roster_answers_the_session_count(tmp_path, monkeypatch):
     assert all(c[0] == '02.jpg' and len(c) == 2 for c in seen['calls'][1:-1])  # pairs with the anchor
     assert seen['options'] == {'max_tokens': 12000}
     assert response.status == 'answered' and response.short_answer == '4'
+    assert response.examined_count == 4 and len(response.sub_query_analyses) == 1
+    assert response.sub_query_analyses[0]['selected_ids']
     assert all('made_up.jpg' not in c.evidence_ids for c in response.claims)
+
+
+def test_people_roster_candidates_assigned_to_listed_people_are_not_counted_again(tmp_path, monkeypatch):
+    """Candidates assigned to anchor person P1, an unknown id and a repeated id add nobody: 3 + 1 people."""
+    def people(task):
+        if 'people_noted_in_second_image' in task:
+            return [{'appearance': 'woman in white', 'same_as': 'new'}, {'appearance': 'man', 'same_as': 'P1'}]
+        if 'candidates' in task:
+            assert [c['id'] for c in task['candidates']] == ['C1', 'C2', 'C3']
+            return [{'candidate_id': 'C1', 'person': 'N1'}, {'candidate_id': 'C2', 'person': 'P1'},
+                    {'candidate_id': 'C3', 'person': 'n1'}, {'candidate_id': 'C9', 'person': 'N2'},
+                    {'candidate_id': 'C1', 'person': 'N3'}]
+        return [{'label': f'P{i}', 'appearance': 'man', 'image_ids': [task['frames'][0]]} for i in range(1, 4)]
+    reasoner, _ = _roster_setup(tmp_path, monkeypatch, people)
+    req = QARequest(question='How many different people took part?', answer_language='en')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert response.status == 'answered' and response.short_answer == '4'
 
 
 def test_people_roster_smaller_than_one_crowded_frame_is_not_used(tmp_path, monkeypatch):
@@ -710,3 +782,290 @@ def test_people_roster_smaller_than_one_crowded_frame_is_not_used(tmp_path, monk
     versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
     response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
     assert seen['calls'] and response.short_answer != '1'
+
+
+def test_observation_box_2d_accepts_normalized_coordinates_without_shrinking():
+    from app.qa_reasoning import observation_box_2d
+    assert observation_box_2d([0.18, 0.475, 0.94, 0.65]) == [0.475, 0.18, 0.65, 0.94]
+
+
+def test_empty_regions_cannot_produce_zero_people_in_conditioned_scene(tmp_path, monkeypatch):
+    reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 2, 16)
+    service.search_engine.search = None
+
+    async def search(query, k, detail=None):
+        return [{'id': x, 'score': 1.0} for x in ids], 0
+    service.search_engine.search = search
+
+    async def structured(prompt, images, deadline):
+        task = json.loads(prompt[prompt.index('{'):])
+        stage = task['stage']
+        if stage == 'planning':
+            return {'question': task['question'], 'question_type': 'scene_search', 'operation': 'count_visible',
+                    'answer_scope': 'scene', 'subject': 'person', 'information_needed': 'count',
+                    'known_conditions': ['man opening refrigerator'], 'queries': ['man opening refrigerator']}
+        if stage == 'observing':
+            return {'observations': [
+                {'image_id': item.image_id, 'context_match': 'yes', 'observation': 'kitchen',
+                 'checks': [{'condition_id': 1, 'status': 'met'}], 'count_visibility': 'complete', 'regions': []}
+                for item in images
+            ]}
+        raise AssertionError(stage)
+
+    service.client.structured = structured
+    req = QARequest(question='How many people are in the scene where a man opens a fridge?', answer_language='en')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert response.status != 'answered'
+    assert response.short_answer != '0'
+
+
+def test_choose_scene_advances_to_second_batch_and_excludes_none_match_frames(tmp_path, monkeypatch):
+    reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 6, 128)
+    service.search_engine.search = None
+
+    async def search(query, k, detail=None):
+        return [{'id': x, 'score': 1.0 - i / 10} for i, x in enumerate(ids)], 0
+    service.search_engine.search = search
+    choosing_batches = []
+
+    async def structured(prompt, images, deadline):
+        task = json.loads(prompt[prompt.index('{'):])
+        stage = task['stage']
+        if stage == 'planning':
+            return {'question': task['question'], 'question_type': 'scene_search', 'operation': 'count_visible',
+                    'answer_scope': 'scene', 'subject': 'person', 'information_needed': 'count',
+                    'known_conditions': ['man in white top'], 'queries': ['man in white top']}
+        if stage == 'observing':
+            return {'observations': [
+                {'image_id': item.image_id, 'context_match': 'yes', 'observation': 'kitchen',
+                 'checks': [{'condition_id': 1, 'status': 'met'}], 'count_visibility': 'complete',
+                 'regions': [{'label': f'P{k}', 'box': [.1 * k, .1, .1 * k + .05, .9]}
+                             for k in range(1, (ids.index(item.image_id) % 5) + 2)]}
+                for item in images
+            ]}
+        if stage == 'choosing':
+            batch_ids = [f['image_id'] for f in task['frames']]
+            choosing_batches.append(batch_ids)
+            if len(choosing_batches) == 1:
+                return {'none_match': True, 'reason': 'none of first 4 match'}
+            return {'image_id': batch_ids[-1], 'none_match': False}
+        if stage == 'verifying':
+            return {'supported': True, 'conflicts': False}
+        raise AssertionError(stage)
+
+    service.client.structured = structured
+    req = QARequest(question='How many people are in the scene with the man in white top?', answer_language='en')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert len(choosing_batches) == 2
+    assert response.status == 'answered'
+    assert response.evidence[0].image_id == choosing_batches[1][-1]
+
+
+def test_multi_subquery_kis_merges_evidence_across_scenes(tmp_path, monkeypatch):
+    from app.qa_kis import KisResult
+
+    reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 6, 128)
+    service.settings.qa_use_kis_search = True
+    kis_calls = []
+
+    class MultiKis:
+        async def find(self, description, language='vi'):
+            kis_calls.append(description)
+            ordered = ['00.jpg', '01.jpg'] if 'refrigerator' in description else ['02.jpg', '03.jpg']
+            return KisResult(ordered=ordered, confirmed={ordered[0]}, rejected=set(), plan={'query': description})
+
+    service.kis = MultiKis()
+
+    async def structured(prompt, images, deadline, **options):
+        task = json.loads(prompt[prompt.index('{'):])
+        stage = task['stage']
+        if stage == 'planning':
+            return {'question': task['question'], 'question_type': 'scene_search', 'operation': 'describe',
+                    'answer_scope': 'scene', 'subject': 'shirt color', 'information_needed': 'both colors',
+                    'known_conditions': ['man opens refrigerator', 'woman on sofa'],
+                    'queries': ['man opening refrigerator'],
+                    'sub_queries': ['man opening refrigerator', 'woman sitting on sofa']}
+        if stage == 'observing':
+            assert 'sub_queries' in task
+            return {'observations': [
+                {'image_id': item.image_id, 'context_match': 'yes',
+                 'observation': 'white shirt' if item.image_id == '00.jpg' else 'red sweater'}
+                for item in images
+            ]}
+        if stage == 'choosing':
+            raise AssertionError('multi-subquery synthesis must not collapse to a single scene')
+        if stage == 'synthesizing':
+            return {'status': 'answered', 'answer': 'Man wears white; woman wears red.',
+                    'short_answer': 'white and red',
+                    'claims': [{'text': 'Man in white', 'evidence_ids': ['00.jpg']},
+                               {'text': 'Woman in red', 'evidence_ids': ['02.jpg']}]}
+        if stage == 'verifying':
+            return {'supported': True, 'conflicts': False}
+        raise AssertionError(stage)
+
+    service.client.structured = structured
+    req = QARequest(question='What color shirt is the man opening the fridge wearing and what is the woman on the sofa wearing?',
+                    answer_language='en')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert kis_calls == ['man opening refrigerator', 'woman sitting on sofa']
+    assert response.status == 'answered'
+    assert {'00.jpg', '02.jpg'} <= {e.image_id for e in response.evidence}
+    assert len(response.sub_query_analyses) == 2
+    assert response.sub_query_analyses[0]['matched_ids'] == ['00.jpg', '01.jpg']
+    assert response.sub_query_analyses[1]['matched_ids'] == ['02.jpg', '03.jpg']
+
+
+def test_single_image_scene_question_clears_accidental_subqueries(tmp_path, monkeypatch):
+    from app.qa_kis import KisResult
+
+    reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 4, 128)
+    service.settings.qa_use_kis_search = True
+    kis_calls = []
+
+    class SingleKis:
+        async def find(self, description, language='vi'):
+            kis_calls.append(description)
+            return KisResult(ordered=['00.jpg', '01.jpg'], confirmed={'00.jpg'}, rejected=set(), plan={'query': description})
+
+    service.kis = SingleKis()
+
+    async def structured(prompt, images, deadline, **options):
+        task = json.loads(prompt[prompt.index('{'):])
+        stage = task['stage']
+        if stage == 'planning':
+            return {'question': task['question'], 'question_type': 'scene_search', 'operation': 'count_visible',
+                    'answer_scope': 'scene', 'subject': 'person', 'information_needed': 'count',
+                    'known_conditions': ['man opening fridge'], 'queries': ['man opening fridge'],
+                    'sub_queries': ['man opening fridge', 'other people in kitchen']}
+        if stage == 'observing':
+            assert 'sub_queries' not in task
+            return {'observations': [
+                {'image_id': item.image_id, 'context_match': 'yes', 'observation': 'kitchen',
+                 'checks': [{'condition_id': 1, 'status': 'met'}], 'count_visibility': 'complete',
+                 'regions': [{'label': 'P1', 'box': [.1, .1, .3, .9]}, {'label': 'P2', 'box': [.5, .1, .7, .9]}]}
+                for item in images
+            ]}
+        if stage == 'verifying':
+            return {'supported': True, 'conflicts': False}
+        raise AssertionError(stage)
+
+    service.client.structured = structured
+    req = QARequest(question='Trong ảnh người đàn ông mở tủ lạnh, có tổng bao nhiêu người trong ảnh đó?',
+                    answer_language='vi')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert kis_calls == [req.question]
+    assert response.status == 'answered' and '2 người' in response.answer
+
+
+def test_people_roster_persists_disk_cache_when_first_caller_times_out(tmp_path, monkeypatch):
+    import asyncio
+    from app.image_metadata import ImageMetadata
+
+    reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 4, 128)
+    service.client.distinct_people = True
+    service.settings.image_metadata_dir = tmp_path / 'image-metadata'
+    service.settings.qa_people_roster = True
+    service.settings.qa_roster_frames = 4
+    service.settings.qa_roster_passes = 1
+    crowd = {'01.jpg': 2}
+    wear = {'00.jpg': 'red shirt', '01.jpg': 'blue shirt', '02.jpg': 'white top', '03.jpg': 'grey top'}
+    records = {x: ImageMetadata.model_validate({'caption': 'k', 'people_count_estimate': crowd.get(x, 1),
+                'people': [{'description': 'man', 'upper_clothing': wear[x]}] * crowd.get(x, 1)}) for x in ids}
+    service.search_engine.image_metadata = SimpleNamespace(get=records.get)
+    original = service.client.structured
+
+    async def structured(prompt, images, deadline, **options):
+        task = json.loads(prompt[prompt.index('{'):])
+        if task['stage'] == 'rostering':
+            await asyncio.sleep(0.6)
+            if 'people_noted_in_second_image' in task:
+                return {'people': [{'appearance': 'woman in white', 'same_as': 'new'}]}
+            if 'candidates' in task:
+                return {'assignments': [{'candidate_id': c['id'], 'person': 'N1'} for c in task['candidates']]}
+            return {'people': [{'label': f'P{i}', 'appearance': 'man', 'image_ids': [task['frames'][0]]} for i in range(1, 3)]}
+        return await original(prompt, images, deadline)
+
+    service.client.structured = structured
+
+    async def scenario():
+        req = QARequest(question='How many different people took part?', answer_language='en')
+        versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+        first = await reasoner.answer(req, 'user', 'r1', time.monotonic() + 8.5, versions)
+        assert first.reason_code == 'roster_pending'
+        await asyncio.sleep(1.8)
+        cache_path = service.settings.image_metadata_dir.parent / 'qa-people-roster.json'
+        assert cache_path.exists()
+        second = await reasoner.answer(req, 'user', 'r2', time.monotonic() + 30.0, versions)
+        assert second.status == 'answered' and second.short_answer == '3'
+
+    asyncio.run(scenario())
+
+
+def test_to_box_2d_roundtrip_does_not_swap_axes():
+    from app.qa_reasoning import loose_box, to_box_2d
+    norm = [0.1, 0.2, 0.4, 0.8]  # [x1, y1, x2, y2]
+    b2d = to_box_2d(norm)
+    assert b2d == [200, 100, 800, 400]  # [ymin, xmin, ymax, xmax]
+    assert loose_box(b2d) == norm
+
+
+def test_person_crop_cuts_the_box_with_padding(tmp_path):
+    from PIL import Image
+    from app.qa_reasoning import person_crop
+    Image.new('RGB', (1000, 500), 'white').save(tmp_path / 'a.jpg')
+    item = person_crop(tmp_path / 'a.jpg', 'a.jpg', [0.2, 0.2, 0.4, 0.8], 'C3')
+    assert item.evidence_id == 'C3' and item.kind == 'crop' and item.image_bytes[:2] == b'\xff\xd8'
+    assert (item.width, item.height) == (240, 330)   # (0.2 + 2 * 0.02) * 1000 wide, (0.6 + 2 * 0.03) * 500 tall
+
+
+def test_resolve_candidate_groups_vetoes_contradicting_assignments():
+    from app.qa_reasoning import resolve_candidate_groups
+    listed = {'P6': 'Một người nữ tóc dài, mặc áo trắng ngắn tay', 'P9': 'Một người nam mặc áo xanh dương dài tay'}
+    cands = {'C1': 'Một người nữ tóc dài, mặc áo trắng dài tay',
+             'C2': 'Một người nam mặc áo sweater sọc ngang màu trắng kem và nâu đậm',
+             'C3': 'Người nam mặc áo len phối màu sọc ngang trắng, nâu',
+             'C4': 'Một người nam mặc áo xanh dương dài tay, quần tối màu',
+             'C5': 'Một người nữ tóc dài, mặc áo đen'}
+    # Gemini: the striped-sweater man and a blue-shirt man to the woman P6; a woman and the man share N1.
+    assigned, newcomers = resolve_candidate_groups({'P6': ['C1', 'C2', 'C4'], 'N1': ['C3', 'C5']}, cands, listed)
+    assert assigned == {'P6': ['C1'], 'P9': ['C4']}       # C4 rematched to the listed man it matches
+    assert newcomers == [['C2', 'C3'], ['C5']]             # the striped sweater once; the woman split off
+
+
+def test_people_roster_anchor_person_without_box_borrows_a_candidate_box(tmp_path, monkeypatch):
+    def people(task):
+        if 'people_noted_in_second_image' in task:
+            return [{'appearance': 'man', 'same_as': 'new', 'box': [100, 200, 900, 400]}]
+        if 'candidates' in task:
+            return [{'candidate_id': c['id'], 'person': 'P1'} for c in task['candidates']]
+        return [{'label': f'P{i}', 'appearance': 'man', 'image_ids': [task['frames'][0]]} for i in range(1, 4)]
+    reasoner, seen = _roster_setup(tmp_path, monkeypatch, people)
+    req = QARequest(question='How many different people took part?', answer_language='en')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert response.short_answer == '3'
+    p1 = [(item.image_id, r.box) for item in response.evidence for r in item.regions if r.label == 'P1']
+    assert p1 and all(image_id != '02.jpg' for image_id, _ in p1)   # shown in the candidate's frame
+    assert p1[0][1] == [0.2, 0.1, 0.4, 0.9]
+
+
+def test_scene_scoped_count_keeps_described_moment_questions_on_one_frame():
+    from app.qa_reasoning import Plan, scene_scoped_count
+    def plan():
+        return Plan(question='q', question_type='multi_image', subject='people', operation='count_distinct_people',
+                    answer_scope='corpus', information_needed='n', queries=['a person holding a laptop'],
+                    sub_queries=['a', 'b'])
+    scene = ['Trong ảnh có một người cầm máy tính đưa thẳng vào camera, có tổng bao nhiêu người?',
+             'Khi một người đàn ông mở tủ lạnh, tổng cộng có bao nhiêu người?',
+             'When a man opens the fridge, how many people are there in total?']
+    session = ['Có bao nhiêu người tham gia buổi thu dữ liệu này?', 'Tổng cộng có bao nhiêu người?',
+               'Trong ảnh có người mở tủ lạnh, có bao nhiêu người khác nhau tham gia cả buổi?']
+    for q in scene:
+        p = scene_scoped_count(plan(), SimpleNamespace(question=q))
+        assert (p.operation, p.answer_scope, p.subject, p.sub_queries) == ('count_visible', 'scene', 'person', []), q
+    for q in session:
+        assert scene_scoped_count(plan(), SimpleNamespace(question=q)).operation == 'count_distinct_people', q

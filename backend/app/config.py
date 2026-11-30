@@ -80,9 +80,9 @@ class Settings(BaseSettings):
     qa_kis_verify: bool = False
     # Whole-session people count: Gemini lists distinct people across frames chosen from the metadata.
     qa_people_roster: bool = True
-    qa_roster_frames: int = Field(default=24, ge=4, le=32)
+    qa_roster_frames: int = Field(default=18, ge=4, le=32)
     # Independent comparison passes whose newcomers are combined (misses differ between runs).
-    qa_roster_passes: int = Field(default=2, ge=1, le=3)
+    qa_roster_passes: int = Field(default=1, ge=1, le=3)
     # Flag the same person listed twice (OSNet re-ID on the crops + appearance attributes; no model call).
     qa_people_dedupe: bool = True
     # Image-reading calls run at the same time within one QA round (1 = one after another).

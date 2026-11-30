@@ -24,7 +24,13 @@ CAPTION_RULES = (
     'traits, give the pattern and its orientation once, then describe the color placement in a '
     "separate short sentence. For example: 'A man closes a cabinet door. He wears a jacket with "
     'vertical stripes. The jacket is light on top and dark on the bottom. Another man wears a red '
-    "shirt.' Avoid nested descriptions before the main verb. In detail_queries_en give zero to five "
+    "shirt.' When colors or placement follow a single garment noun (e.g. Vietnamese 'áo ... màu trắng "
+    "ở trên và màu tối ở dưới'), keep both colors on that garment ('a shirt that is white on top and "
+    "dark on the bottom'), never split the second color into separate lower-body clothing ('dark "
+    "clothing on the bottom') unless pants/trousers/skirt are explicitly named. If the input is a "
+    'question about a scene (e.g. asking how many, what color, or what someone is doing), describe '
+    'only the stated scene facts and never turn the asked quantity or unknown answer into a condition '
+    'or detail. Avoid nested descriptions before the main verb. In detail_queries_en give zero to five '
     'compact noun phrases without actions or relations. Use exactly one phrase per included subject, '
     "with its stated pattern and colors when they distinguish it, e.g. 'man in a light and dark "
     "striped jacket', 'man in a red shirt', 'cabinet door'. Keep exact color positions and actions "

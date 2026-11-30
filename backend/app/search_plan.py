@@ -8,10 +8,12 @@ from unicodedata import normalize
 import httpx
 
 from .schemas import SearchPlan
+from .qa_client import gemini_key_rejected
+from .query_plan_cache import normalize_query, plan_key
 from .understanding import SEARCH_INSTRUCTIONS
 
 
-PROMPT_VERSION = "castle-search-v13"
+PROMPT_VERSION = "castle-search-v14"
 VIETNAMESE_MARKS = frozenset("đơưảạấầẩẫậắằẳẵặẻẽẹếềểễệỉịỏọốồổỗộớờởỡợủụứừửữựỷỹỵ")
 STRIPE_DIRECTIONS = r"horizontal|vertical|diagonal"
 STRIPE_ORIENTATION = re.compile(rf"\b({STRIPE_DIRECTIONS})(?:ly)?\s+(?:stripes|striped)\b", re.I)
@@ -67,25 +69,38 @@ def compact_region_details(plan):
 
 
 class SearchPlanner:
-    def __init__(self, settings, *, transport=None):
+    def __init__(self, settings, *, transport=None, plan_store=None, provider=None, model=None, base_url=None, api_key=None):
+        self.provider = (provider or getattr(settings, 'kis_provider', '') or 'gemini').strip().lower()
+        if self.provider not in {'gemini', 'ollama', 'openai_compatible'}:
+            self.provider = 'gemini'
         gemini_qa = settings.qa_provider == 'gemini'
-        self.key = settings.search_plan_api_key.strip() or (settings.qa_api_key.strip() if gemini_qa else '')
+        override_key = (api_key or '').strip()
+        self.key = override_key or settings.search_plan_api_key.strip() or (settings.qa_api_key.strip() if gemini_qa else '')
         own_backup = getattr(settings, 'search_plan_api_key_backup', '').strip()
-        if own_backup:
-            backups = [own_backup]
-        elif gemini_qa:
-            backups = getattr(settings, 'qa_backup_keys', None) or [getattr(settings, 'qa_api_key_backup', '').strip()]
+        backups = (getattr(settings, 'qa_backup_keys', None)
+                   or [getattr(settings, 'qa_api_key_backup', '').strip()]) if gemini_qa else []
+        qa_primary = settings.qa_api_key.strip() if gemini_qa else ''
+        self.keys = [k for k in dict.fromkeys([override_key, self.key, own_backup, qa_primary, *backups]) if k]
+        self.rejected_keys: set[int] = set()
+        default_model = (settings.qa_ollama_model if self.provider == 'ollama' else settings.search_plan_model).strip()
+        self.model = (model or default_model).strip()
+        if self.provider == 'gemini':
+            self.base_url = (base_url or 'https://generativelanguage.googleapis.com/v1beta').strip().rstrip('/')
+            headers = {}
         else:
-            backups = []
-        # Same model, further keys: tried in order when the active one is rate limited or overloaded.
-        self.keys = [k for k in dict.fromkeys([self.key, *backups]) if k]
-        self.model = settings.search_plan_model.strip()
+            fallback_url = settings.qa_ollama_base_url if self.provider == 'ollama' else settings.qa_base_url
+            self.base_url = (base_url or fallback_url or 'http://127.0.0.1:11434/v1').strip().rstrip('/')
+            headers = {'Content-Type': 'application/json'}
+            if override_key or settings.qa_api_key.strip():
+                headers['Authorization'] = f"Bearer {override_key or settings.qa_api_key.strip()}"
         self.timeout = settings.search_plan_timeout_s
         self.cache_size = settings.search_plan_cache_size
         self.cache = OrderedDict()
         self.pending = {}
+        self.plan_store = plan_store
         self.client = httpx.AsyncClient(
-            base_url="https://generativelanguage.googleapis.com/v1beta",
+            base_url=self.base_url,
+            headers=headers,
             transport=transport,
         )
 
@@ -97,13 +112,12 @@ class SearchPlanner:
         await self.client.aclose()
 
     async def plan(self, query, language):
-        if not self.key or not self.model:
-            raise SearchPlanError("Gemini chưa được cấu hình. Bạn có thể nhập mô tả tiếng Anh.")
+        query = normalize_query(query)
         # Accented Vietnamese already identifies the language. Reuse the same
         # request in explicit Vietnamese and automatic mode.
         if language == "vi" and VIETNAMESE_MARKS.intersection(normalize("NFC", query).casefold()):
             language = "auto"
-        key = (query, language, self.model, PROMPT_VERSION)
+        key = (query, language, self.provider, self.model, PROMPT_VERSION)
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
@@ -112,6 +126,25 @@ class SearchPlanner:
         return await asyncio.shield(self.pending[key])
 
     async def _generate(self, key, query, language):
+        try:
+            stored_key = plan_key("kis", key)
+            plan = await self.plan_store.get(stored_key, SearchPlan) if self.plan_store else None
+            if plan is None:
+                if not self.model or (self.provider == 'gemini' and not self.keys) or (self.provider != 'gemini' and not self.base_url):
+                    raise SearchPlanError("LLM lập truy vấn chưa được cấu hình. Bạn có thể nhập mô tả tiếng Anh.")
+                plan = await self._request_plan(query, language)
+                if self.plan_store:
+                    plan = await self.plan_store.remember(stored_key, plan)
+            self.cache[key] = plan
+            while len(self.cache) > self.cache_size:
+                self.cache.popitem(last=False)
+            return plan
+        finally:
+            self.pending.pop(key, None)
+
+    async def _request_plan(self, query, language):
+        if self.provider != "gemini":
+            return await self._request_plan_openai(query, language)
         payload = {
             "systemInstruction": {"parts": [{"text": INSTRUCTIONS}]},
             "contents": [{"role": "user", "parts": [{"text": json.dumps(
@@ -156,13 +189,20 @@ class SearchPlanner:
         }
         try:
             async with asyncio.timeout(self.timeout):
-                for index, key in enumerate(self.keys):
+                response = None
+                for index, api_key in enumerate(self.keys):
+                    if index in self.rejected_keys:
+                        continue
                     response = await self.client.post(
                         f"models/{self.model}:generateContent",
-                        headers={"x-goog-api-key": key}, json=payload, timeout=self.timeout,
+                        headers={"x-goog-api-key": api_key}, json=payload, timeout=self.timeout,
                     )
-                    if response.status_code not in (429, 503) or index == len(self.keys) - 1:
+                    if gemini_key_rejected(response):
+                        self.rejected_keys.add(index)
+                    elif response.status_code not in (429, 500, 502, 503):
                         break
+            if response is None:
+                raise SearchPlanError("Các API key lập truy vấn đã cấu hình đều bị Gemini từ chối.")
             if response.status_code == 429:
                 raise SearchPlanError("Gemini đã hết lượt gọi. Bạn có thể nhập mô tả tiếng Anh.")
             if not response.is_success:
@@ -171,16 +211,44 @@ class SearchPlanner:
             plan = SearchPlan.model_validate_json("".join(
                 part.get("text", "") for part in parts if not part.get("thought")
             ))
-            plan = bind_person_attributes(compact_region_details(plan))
-            self.cache[key] = plan
-            while len(self.cache) > self.cache_size:
-                self.cache.popitem(last=False)
-            return plan
+            return bind_person_attributes(compact_region_details(plan))
         except (TimeoutError, httpx.TimeoutException):
             raise SearchPlanError("Gemini phản hồi quá chậm. Bạn có thể nhập mô tả tiếng Anh.") from None
         except httpx.RequestError:
             raise SearchPlanError("Không kết nối được Gemini. Bạn có thể nhập mô tả tiếng Anh.") from None
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise SearchPlanError("Gemini trả dữ liệu không hợp lệ. Bạn có thể nhập mô tả tiếng Anh.") from None
-        finally:
-            self.pending.pop(key, None)
+
+    async def _request_plan_openai(self, query, language):
+        schema_hint = (
+            'Return ONLY JSON matching {"global_query_en": "...", "detail_queries_en": ["..."], '
+            '"conditions": [{"kind": "absent|exactly|at_least|at_most|action|other|left_of|right_of|above|below|near", '
+            '"subject": "...", "target": null, "count": null}]}.'
+        )
+        payload = {
+            "model": self.model,
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": INSTRUCTIONS + "\n" + schema_hint},
+                {"role": "user", "content": json.dumps({"query": query, "language": language}, ensure_ascii=False)},
+            ],
+        }
+        try:
+            async with asyncio.timeout(self.timeout):
+                response = await self.client.post("/chat/completions", json=payload, timeout=self.timeout)
+            if not response.is_success:
+                raise SearchPlanError(f"LLM trả lỗi HTTP {response.status_code}. Bạn có thể nhập mô tả tiếng Anh.")
+            raw = response.json()["choices"][0]["message"]["content"]
+            text = raw.strip() if isinstance(raw, str) else json.dumps(raw)
+            if text.startswith("```"):
+                text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
+                text = re.sub(r"\s*```$", "", text).strip()
+            plan = SearchPlan.model_validate_json(text)
+            return bind_person_attributes(compact_region_details(plan))
+        except (TimeoutError, httpx.TimeoutException):
+            raise SearchPlanError("LLM phản hồi quá chậm. Bạn có thể nhập mô tả tiếng Anh.") from None
+        except httpx.RequestError:
+            raise SearchPlanError("Không kết nối được LLM. Bạn có thể nhập mô tả tiếng Anh.") from None
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            raise SearchPlanError("LLM trả dữ liệu không hợp lệ. Bạn có thể nhập mô tả tiếng Anh.") from None

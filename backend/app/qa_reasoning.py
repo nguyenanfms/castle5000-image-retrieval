@@ -16,7 +16,8 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from .qa_client import QAClientError, QAInvalidOutputError, QATimeoutError, QATruncatedOutputError, QAUnavailableError
+from .qa_client import GeminiQAClient, QAClientError, QAInvalidOutputError, QATimeoutError, QATruncatedOutputError, QAUnavailableError
+from .query_plan_cache import QueryPlanCache, normalize_query, plan_key
 
 
 def provider_note(failures, examined, vi):
@@ -39,10 +40,10 @@ from .qa_store import EvidenceStore
 from .regions import iou
 from .schemas import QAClaim, QAEvidenceItem, QARegion, QAResponse, SearchCondition
 from .search_conditions import DETECTION_SCORE, canonical_label, distinct_detections, same_detection
-from .metadata_people import brief_metadata, coverage_frames
+from .metadata_people import brief_metadata, coverage_frames, select_people_subquery_frames, summarize_corpus_signals
 from .metadata_rerank import rerank
-from .people_dedupe import suspected_duplicates
-from .qa_evidence import is_valid_normalized_box
+from .people_dedupe import attribute_similarity, attributes, suspected_duplicates
+from .qa_evidence import EvidenceInput, is_valid_normalized_box
 from .understanding import QA_RULES, retrieval_conditions, valid_conditions
 
 log = logging.getLogger('retrieval.qa.reasoning')
@@ -63,17 +64,21 @@ class Plan(StrictModel):
     known_conditions: list[str] = Field(default_factory=list, max_length=10)
     information_needed: str = Field(max_length=1000)
     queries: list[str] = Field(max_length=3)
+    sub_queries: list[str] = Field(default_factory=list, max_length=6)
+    sub_query_goals: list[str] = Field(default_factory=list, max_length=6)
+    sub_query_rationales: list[str] = Field(default_factory=list, max_length=6)
     detail_queries: list[str] = Field(default_factory=list, max_length=3)
     # known_conditions in the structured form image search checks (absent, counts, spatial, action).
     conditions: list[SearchCondition] = Field(default_factory=list, max_length=5)
     processing_steps: list[AggregationStep] = Field(default_factory=list, max_length=6)
     clarification: str | None = None
 
-    @field_validator('queries', 'detail_queries', 'known_conditions', mode='before')
+    @field_validator('queries', 'sub_queries', 'sub_query_goals', 'sub_query_rationales', 'detail_queries', 'known_conditions', mode='before')
     @classmethod
     def keep_first_items(cls, value, info):
         # A model that lists one query too many should not fail the whole plan: keep the first ones.
-        limit = {'queries': 3, 'detail_queries': 3, 'known_conditions': 10}[info.field_name]
+        limit = {'queries': 3, 'sub_queries': 6, 'sub_query_goals': 6, 'sub_query_rationales': 6,
+                 'detail_queries': 3, 'known_conditions': 10}[info.field_name]
         return value[:limit] if isinstance(value, list) else value
 
     @field_validator('conditions', mode='before')
@@ -81,6 +86,32 @@ class Plan(StrictModel):
     def keep_valid_conditions(cls, value):
         # A malformed condition is dropped rather than failing the plan: it only narrows retrieval.
         return valid_conditions(value if isinstance(value, list) else [])
+
+
+def interleave_ranks(ranks: list[list[str]], limit: int = 100) -> list[str]:
+    """Merge ranked image ID lists round-robin so every sub-query contributes top candidates."""
+    merged, seen = [], set()
+    max_len = max((len(r) for r in ranks), default=0)
+    for depth in range(max_len):
+        for rank in ranks:
+            if depth >= len(rank):
+                continue
+            item = rank[depth]
+            if item not in seen:
+                seen.add(item)
+                merged.append(item)
+                if len(merged) >= limit:
+                    return merged
+    return merged
+
+
+def explicit_single_image_question(question: str, image_id: str | None = None) -> bool:
+    if image_id:
+        return True
+    return bool(re.search(
+        r'\b(?:(?:trong|ở|của)\s+(?:bức\s+)?(?:ảnh|hình)(?:\s+(?:này|đó))|'
+        r'in\s+(?:that|this|the)\s+(?:image|picture|photo))\b',
+        question, re.I))
 
 
 def solid_evidence(observation, plan):
@@ -129,16 +160,19 @@ def same_event(a, b, seconds=14):
 
 
 def rank_scene_matches(observations, order, metadata_scores=None):
-    """Best match to a described scene first: fewest violated conditions, most met conditions, highest
-    metadata match, then search rank. Used when matching frames disagree on a count, so a question about
-    one described moment gets the count of the frame that fits the description best."""
+    """Best match to a described scene first: fewest violated conditions, most met conditions, then the
+    image-search rank, then the metadata text match. Used when matching frames disagree on a count, so a
+    question about one described moment gets the count of the frame that fits the description best.
+
+    The search rank already folds in SigLIP, the metadata match and Gemini's check of the top frames; ranking
+    the raw metadata match above it counted metadata twice and passed over frames search had ranked first."""
     position = {image_id: i for i, image_id in enumerate(order)}
     scores = metadata_scores or {}
 
     def key(o):
         violated = sum(c.status == 'violated' for c in o.checks)
         met = sum(c.status == 'met' for c in o.checks)
-        return (violated, -met, -scores.get(o.image_id, 0.0), position.get(o.image_id, len(position)))
+        return (violated, -met, position.get(o.image_id, len(position)), -scores.get(o.image_id, 0.0))
     return sorted(observations, key=key)
 
 
@@ -187,6 +221,32 @@ def apply_distinct_scope(plan: Plan, request) -> Plan:
         plan.answer_scope = 'corpus'
         plan.question_type = 'multi_image'
         plan.context_source = 'new_search'
+    return plan
+
+
+SCENE_MARKER = re.compile(
+    r'\b(?:trong|ở)\s+(?:bức\s+)?(?:ảnh|hình|khung(?:\s+hình)?)\s+(?:có|mà|khi|lúc)\b'
+    r'|\b(?:khi|lúc)\s+(?:có\s+)?(?:một|hai|ba|người|ai|anh|chị|cô|ông)\b'
+    r'|\bin\s+the\s+(?:image|frame|picture|photo)\s+(?:where|with|showing)\b'
+    r'|\b(?:when|while)\s+(?:a|an|the|someone|somebody|two|three|he|she)\b', re.I)
+SESSION_MARKER = re.compile(r'\b(?:khác\s+nhau|tham\s+gia|cả\s+buổi|toàn\s+bộ|distinct|unique|different\s+people|took\s+part)\b', re.I)
+
+
+def scene_scoped_count(plan: Plan, request) -> Plan:
+    """'[a described moment], how many people (in total)?' counts the frame showing that moment.
+
+    The planner sometimes reads 'tổng'/'total' there as the whole session (count_distinct_*, corpus).
+    A question that opens with a moment ('trong ảnh có ...', 'khi một người ...', 'when a man ...') and does
+    not ask for distinct participants is about that one frame."""
+    if (plan.operation not in {'count_distinct_people', 'count_distinct_objects'} or plan.clarification
+            or not SCENE_MARKER.search(request.question) or SESSION_MARKER.search(request.question)):
+        return plan
+    if plan.operation == 'count_distinct_people':
+        plan.subject = 'person'
+    plan.operation = 'count_visible'
+    plan.answer_scope = 'scene'
+    plan.question_type = 'scene_search'
+    plan.sub_queries = []
     return plan
 
 
@@ -250,7 +310,7 @@ def repair_box(box):
     return [round(x1, 4), round(y1, 4), round(x2, 4), round(y2, 4)]
 
 
-def repair_observation_regions(raw):
+def repair_observation_regions(raw, *, require_box_2d=False):
     """Fix region boxes in place before validation so a formatting slip costs no extra model call."""
     if not isinstance(raw, dict) or not isinstance(raw.get('observations'), list):
         return raw
@@ -259,7 +319,12 @@ def repair_observation_regions(raw):
         if isinstance(row, dict) and isinstance(row.get('regions'), list):
             regions, dropped = [], 0
             for i, region in enumerate(row['regions']):
-                box = repair_box(region.get('box') if isinstance(region, dict) else region)
+                if isinstance(region, dict) and 'box_2d' in region:
+                    box = observation_box_2d(region['box_2d'])
+                elif not require_box_2d:
+                    box = repair_box(region.get('box') if isinstance(region, dict) else region)
+                else:
+                    box = None
                 if box is None:
                     dropped += 1
                     continue
@@ -270,6 +335,19 @@ def repair_observation_regions(raw):
                 row['count_visibility'] = 'partial' if regions else 'unknown'
         rows.append(row)
     return {**raw, 'observations': rows}
+
+
+def observation_box_2d(value):
+    """Convert [top, left, bottom, right] from 0–1000 (or 0–1) to normalized [x1, y1, x2, y2]."""
+    if not isinstance(value, list) or len(value) != 4:
+        return None
+    if not all(type(coord) in (int, float) and 0 <= coord <= 1000 for coord in value):
+        return None
+    top, left, bottom, right = value
+    if top >= bottom or left >= right:
+        return None
+    scale = 1000.0 if max(value) > 1.02 else 1.0
+    return repair_box([left / scale, top / scale, right / scale, bottom / scale])
 
 
 def normalize_observations(raw):
@@ -342,7 +420,8 @@ class Draft(StrictModel):
 class RosterPerson(StrictModel):
     label: str = Field(min_length=1, max_length=30)
     appearance: str = Field(default='', max_length=400)
-    image_ids: list[str] = Field(min_length=1, max_length=24)
+    # Optional: the anchor step sets the frame itself and the merge step can rebuild it from candidate_ids.
+    image_ids: list[str] = Field(default_factory=list, max_length=24)
     box: list[float] | None = None   # [x1, y1, x2, y2] (0..1) around the person in image_ids[0]
 
     @field_validator('box', mode='before')
@@ -386,6 +465,85 @@ class FrameMatches(StrictModel):
 class Roster(StrictModel):
     """Distinct people across a set of frames, each with the frames where that person appears."""
     people: list[RosterPerson] = Field(default_factory=list, max_length=80)
+
+
+def person_crop(path, image_id, box, label, max_side=384):
+    """A small JPEG of one person (normalized [x1, y1, x2, y2] box, a little padding) sent with evidence ID = label,
+    so the merge step compares people by sight instead of by their text descriptions."""
+    import io
+    from PIL import Image
+    x1, y1, x2, y2 = box
+    px, py = (x2 - x1) * .1, (y2 - y1) * .05
+    with Image.open(path) as im:
+        im = im.convert('RGB')
+        w, h = im.size
+        crop = im.crop((int(max(0., x1 - px) * w), int(max(0., y1 - py) * h),
+                        int(min(1., x2 + px) * w), int(min(1., y2 + py) * h)))
+    crop.thumbnail((max_side, max_side))
+    buf = io.BytesIO()
+    crop.save(buf, format='JPEG', quality=85)
+    return EvidenceInput(evidence_id=label, image_id=image_id, image_bytes=buf.getvalue(), kind='crop',
+                         box=list(box), width=crop.width, height=crop.height)
+
+
+def resolve_candidate_groups(groups, candidate_text, listed_text, veto=0.4, rematch=0.7, join=0.6):
+    """Checks the merge step's assignments against the clothing/gender attributes of the descriptions.
+
+    groups: {'P3' or 'N1': [candidate ids]}; candidate_text / listed_text: {id or label: appearance}.
+    Gemini assigned e.g. a man in a striped sweater to the only listed woman, so an assignment whose attributes
+    clearly disagree (< veto) is dropped; that candidate joins the listed person it clearly matches (>= rematch),
+    otherwise it is a newcomer. Newcomers are clustered greedily by attributes (>= join), which also splits
+    newcomer groups mixing men and women. Returns ({listed label: [ids]}, [[ids] per newcomer])."""
+    listed = {k: attributes(v) for k, v in listed_text.items()}
+    cand = {c: attributes(t) for c, t in candidate_text.items()}
+    assigned, newcomers = {}, []
+    for person, members in groups.items():
+        for c in members:
+            if person in listed and attribute_similarity(cand[c], listed[person]) >= veto:
+                assigned.setdefault(person, []).append(c)
+                continue
+            if person in listed:  # a contradicted assignment: another listed person, or a newcomer
+                best = max(listed, key=lambda p: attribute_similarity(cand[c], listed[p]))
+                if attribute_similarity(cand[c], listed[best]) >= rematch:
+                    assigned.setdefault(best, []).append(c)
+                    continue
+            newcomers.append(c)
+    clusters = []
+    for c in newcomers:
+        home = next((g for g in clusters if attribute_similarity(cand[c], cand[g[0]]) >= join), None)
+        if home is None:
+            clusters.append([c])
+        else:
+            home.append(c)
+    return assigned, clusters
+
+
+class CandidateAssignment(StrictModel):
+    candidate_id: str = Field(min_length=1, max_length=10)   # C1, C2, ...
+    person: str = Field(min_length=1, max_length=30)          # a listed label such as 'P3', or a newcomer 'N1'
+
+
+class CandidateGroups(StrictModel):
+    """Each newcomer candidate assigned to a listed person or to a newcomer group."""
+    assignments: list[CandidateAssignment] = Field(default_factory=list, max_length=120)
+
+
+class SubQueryItem(StrictModel):
+    label: str = Field(min_length=1, max_length=160)
+    query: str = Field(min_length=1, max_length=400)
+    rationale: str = Field(default='', max_length=240)
+
+
+class SmartSubQueryPlan(StrictModel):
+    sub_queries: list[SubQueryItem] = Field(min_length=2, max_length=6)
+
+
+def to_box_2d(box):
+    """Convert normalized [x1, y1, x2, y2] (0..1) back to [ymin, xmin, ymax, xmax] (0..1000)."""
+    if not box or len(box) != 4:
+        return None
+    x1, y1, x2, y2 = box
+    return [round(y1 * 1000), round(x1 * 1000), round(y2 * 1000), round(x2 * 1000)]
 
 
 class SceneChoice(StrictModel):
@@ -483,6 +641,8 @@ class ReasoningQA:
         # (owner, conversation) -> (request id, task) of the request currently allowed to answer.
         self.inflight = {}
         self.evidence_store = EvidenceStore(service.settings.qa_cache_size, service.settings.qa_cache_ttl_s)
+        self.plan_store = QueryPlanCache()
+        self.context_plans = QueryPlanCache(capacity=256)
         self._roster_tasks = {}  # roster builds keep running after the question that started them times out
 
     def _clean(self):
@@ -573,7 +733,7 @@ class ReasoningQA:
             pair['b_image'], pair['b_box'] = boxes[pair['b']]
         return pairs
 
-    async def answer(self, req, owner, rid, deadline, versions):
+    async def answer(self, req, owner, rid, deadline, versions, *, plan_owner=None):
         """One answer per conversation at a time: a new question cancels the unfinished previous one."""
         cid = req.conversation_id or uuid.uuid4().hex
         req = req.model_copy(update={'conversation_id': cid})
@@ -586,16 +746,17 @@ class ReasoningQA:
             task = asyncio.current_task()
         except RuntimeError:  # Driven without an event loop (unit tests): nothing to cancel.
             task = None
+        plan_options = {'plan_owner': plan_owner} if plan_owner is not None else {}
         if task is None:
-            return await self._answer(req, owner, rid, deadline, versions)
+            return await self._answer(req, owner, rid, deadline, versions, **plan_options)
         self.inflight[key] = (rid, task)
         try:
-            return await self._answer(req, owner, rid, deadline, versions)
+            return await self._answer(req, owner, rid, deadline, versions, **plan_options)
         finally:
             if self.inflight.get(key, (None, None))[1] is task:
                 del self.inflight[key]
 
-    async def _answer(self, req, owner, rid, deadline, versions):
+    async def _answer(self, req, owner, rid, deadline, versions, *, plan_owner=None):
         self._clean()
         cid = req.conversation_id
         history = self.conversations.get((owner, cid), (0, []))[1]
@@ -606,8 +767,23 @@ class ReasoningQA:
         embedding_reserve_s = min(35.0, initial_budget * .20)
         cache_versions = {**versions.model_dump(),
                           'policy': getattr(self.service.settings, 'qa_policy_version', ''),
-                          'reasoning': 'evidence-v2'}
-        cache_key = self.evidence_store.key(owner, req.model_dump(exclude={'conversation_id'}), cache_versions)
+                          'reasoning': 'evidence-v7'}
+        request_data = req.model_dump(exclude={'conversation_id'})
+        question = request_data['question'] = normalize_query(req.question)
+        if req.retrieval_query:
+            request_data['retrieval_query'] = normalize_query(req.retrieval_query)
+        request_signature = plan_key("qa", plan_owner or owner, request_data, cache_versions,
+                                     bool(self.catalog.records))
+        repeated_plan = None
+        context_ids = history[-1]['image_ids'] if history else []
+        if history and history[-1].get('request_signature') == request_signature:
+            repeated_plan = Plan.model_validate(history[-1]['plan'])
+            context_ids = history[-1]['context_image_ids']
+        prompt_history = [{k: turn[k] for k in ('question', 'answer', 'image_ids', 'scope') if k in turn}
+                          for turn in history]
+        plan_store = self.context_plans if history else self.plan_store
+        interpretation_key = plan_key(request_signature, owner, prompt_history) if history else request_signature
+        cache_key = self.evidence_store.key(owner, request_data, cache_versions)
         if not history:
             cached = self.evidence_store.get(cache_key, self.service.settings.images_dir)
             if cached is not None:
@@ -618,12 +794,16 @@ class ReasoningQA:
                     self.conversations[owner, cid] = (time.monotonic()+1800, [dict(
                         question=req.question, answer=response.answer,
                         image_ids=[item.image_id for item in response.evidence],
-                        scope=req.scope.model_dump() if req.scope else None)])
+                        scope=request_data['scope'], request_signature=request_signature,
+                        plan=cached['trace']['original_plan'], context_image_ids=[])])
                 self.evidence_store.save_trace(owner, rid, cached['trace'])
                 self.stage(owner, cid, 'done', rid)
                 return response
         observations = []
         kis_confirmed = set()  # frames the image-search verifier confirmed for the described scene
+        subquery_top_ids = []  # #1 frame from each active sub-query, read before early-stopping
+        image_subqueries = {}  # image_id -> sub-queries that retrieved it
+        sub_query_analyses = []  # structured per-sub-query breakdown shown in the UI
         evidence = {}
         seen = set()
         searched = set()
@@ -631,6 +811,7 @@ class ReasoningQA:
         calls = 0
         rounds = 0
         plan = None
+        original_plan = None
         draft = None
         partial = False
         exact_people = None
@@ -659,6 +840,7 @@ class ReasoningQA:
         aggregation_results = []
         corpus_aggregate = False
         vi = req.answer_language == 'vi'
+        use_box_2d = isinstance(self.service.client, GeminiQAClient)
         reason = 'insufficient_evidence'
         message = 'Chưa tìm đủ bằng chứng để kết luận.' if req.answer_language == 'vi' else 'Insufficient evidence to conclude.'
 
@@ -675,10 +857,30 @@ class ReasoningQA:
                 'Do not add fields. When the schema includes state, use state="unknown" when a door state is not applicable; never null. '
             )
             task = {'stage': stage, 'schema': schema.model_json_schema(), **data}
+            for person_def in ('RosterPerson', 'PersonMatch'):
+                # An optional, undescribed box was mostly left out: no box, no crop to check the count.
+                spec = task['schema'].get('$defs', {}).get(person_def)
+                if spec is not None:
+                    spec['properties']['box'] = {
+                        'type': 'array', 'minItems': 4, 'maxItems': 4,
+                        'items': {'type': 'number', 'minimum': 0, 'maximum': 1000},
+                        'description': '[ymin, xmin, ymax, xmax] around the whole person on a 0 to 1000 scale',
+                    }
+                    spec['required'] = list(dict.fromkeys([*spec.get('required', []), 'box']))
+            if stage == 'observing':
+                region_schema = task['schema']['$defs']['QARegion']
+                region_schema['properties']['box_2d'] = {
+                    'type': 'array', 'minItems': 4, 'maxItems': 4,
+                    'items': {'type': 'number', 'minimum': 0, 'maximum': 1000},
+                    'description': '[top, left, bottom, right] in full-image coordinates on a 0 to 1000 scale',
+                }
+                del region_schema['properties']['box']
+                region_schema['required'] = ['label', 'box_2d']
             issues = []
             allowed_fields = set().union(*(set(model.model_fields) for model in
                 (Plan, SearchCondition, AggregationStep, ConditionCheck, QARegion, Observation, Observations, Claim, Calculation, Draft, DraftKey, Verification,
-                 SearchRefinement, SceneChoice, Roster, RosterPerson, FrameMatches, PersonMatch)))
+                 SearchRefinement, SceneChoice, Roster, RosterPerson, FrameMatches, PersonMatch, SubQueryItem, SmartSubQueryPlan,
+                 CandidateGroups, CandidateAssignment)))
             for attempt in range(2):
                 calls += 1
                 retry_prefix = ("The previous response failed validation. Regenerate the COMPLETE response for the same task and images, preserving image IDs and without guessing missing facts. " if attempt else "")
@@ -696,7 +898,7 @@ class ReasoningQA:
                             raise
                         raw = await self.service.client.structured(prompt, list(images), (until or deadline) - reserve)
                     if stage == 'observing':
-                        raw = repair_observation_regions(raw)
+                        raw = repair_observation_regions(raw, require_box_2d=use_box_2d)
                     try:
                         result = schema.model_validate(raw)
                     except ValidationError as original_error:
@@ -738,11 +940,15 @@ class ReasoningQA:
                              and not any(s.field == 'visible_count' for s in plan.processing_steps)):
                 return []
             rows = qa_detections.get(image_id, ())
-            return [row['box'] for row in distinct_detections([
+            boxes = [row['box'] for row in distinct_detections([
                 row for row in rows if row['label'] == label and row['score'] >= DETECTION_SCORE
             ])[:40]]
+            if use_box_2d:
+                return [[round(b[1] * 1000), round(b[0] * 1000), round(b[3] * 1000), round(b[2] * 1000)] for b in boxes]
+            return boxes
 
         scene_choices = {}
+        kis_meta = [None, None]  # [query, details] from KisFinder when used
 
         def roster_cache_file():
             base = getattr(self.service.settings, 'image_metadata_dir', None)
@@ -752,10 +958,25 @@ class ReasoningQA:
             store = self.service.search_engine.image_metadata
             manifest = getattr(store, 'manifest', {}) or {}
             digest = hashlib.sha256('\n'.join(sorted(scope_ids)).encode()).hexdigest()[:16]
-            return f"roster-v6|{manifest.get('ids_sha256', '')}|{manifest.get('normalization', '')}|{digest}|{limit}"
+            return f"roster-v16|{manifest.get('ids_sha256', '')}|{manifest.get('normalization', '')}|{digest}|{limit}"
+
+        def save_roster_cache(cache_file, key, result):
+            if result is None or cache_file is None:
+                return
+            count, claims, frames, most, entries, analyses = result
+            try:
+                saved = json.loads(cache_file.read_text(encoding='utf-8')) if cache_file.exists() else {}
+            except (OSError, ValueError):
+                saved = {}
+            saved[key] = dict(count=count, claims=[c.model_dump() for c in claims], frames=frames, most=most,
+                              entries=entries, sub_query_analyses=analyses)
+            try:
+                cache_file.write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
+            except OSError as exc:
+                log.warning('qa_roster_cache_unwritable path=%s error=%s', cache_file, exc)
 
         async def people_roster(scope_ids):
-            limit = max(4, min(int(getattr(self.service.settings, 'qa_roster_frames', 24)), 32))
+            limit = max(4, min(int(getattr(self.service.settings, 'qa_roster_frames', 18)), 32))
             cache_file, key = roster_cache_file(), roster_cache_key(scope_ids, limit)
             try:
                 saved = json.loads(cache_file.read_text(encoding='utf-8')) if cache_file and cache_file.exists() else {}
@@ -766,32 +987,46 @@ class ReasoningQA:
                 for entry in hit['entries']:
                     if entry.get('box'):
                         output_regions.setdefault(entry['image_id'], []).append(QARegion(label=entry['label'], box=entry['box']))
+                searched.update(hit['frames'])
+                retrieved.extend(x for x in hit['frames'] if x not in retrieved)
+                sub_query_analyses[:] = list(hit.get('sub_query_analyses') or [])
+                progress = self._progress(owner, cid, rid)
+                progress['image_ids'] = list(retrieved)
+                if sub_query_analyses:
+                    progress['sub_query_analyses'] = list(sub_query_analyses)
+                    if 'plan' in progress:
+                        progress['plan']['sub_queries'] = [a['query'] for a in sub_query_analyses if a.get('query')]
                 log.info('qa_roster_cached request_id=%s people=%d', rid, hit['count'])
-                return (hit['count'], [QAClaim(**c) for c in hit['claims']], hit['frames'], hit['most'], hit['entries'])
+                return (hit['count'], [QAClaim(**c) for c in hit['claims']], hit['frames'], hit['most'],
+                        hit['entries'], sub_query_analyses)
             try:
                 asyncio.get_running_loop()
             except RuntimeError:  # synchronous driver (tests): build in place
-                result = await compute_people_roster(scope_ids, limit)
+                result = await compute_people_roster(scope_ids, limit, cache_file, key)
             else:
                 task = self._roster_tasks.get(key)
                 if task is None or (task.done() and (task.cancelled() or task.exception() or task.result() is None)):
-                    task = asyncio.ensure_future(compute_people_roster(scope_ids, limit))
+                    task = asyncio.ensure_future(compute_people_roster(scope_ids, limit, cache_file, key))
                     self._roster_tasks[key] = task
                 try:
                     result = await asyncio.wait_for(asyncio.shield(task), timeout=max(1.0, deadline - time.monotonic() - 8))
                 except (TimeoutError, asyncio.TimeoutError):
                     return 'pending'
-            if result is not None and cache_file is not None:
-                count, claims, frames, most, entries = result
-                saved[key] = dict(count=count, claims=[c.model_dump() for c in claims], frames=frames, most=most,
-                                  entries=entries)
-                try:
-                    cache_file.write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
-                except OSError as exc:
-                    log.warning('qa_roster_cache_unwritable path=%s error=%s', cache_file, exc)
+            if result is not None:
+                for entry in result[4]:
+                    if entry.get('box'):
+                        output_regions.setdefault(entry['image_id'], []).append(QARegion(label=entry['label'], box=entry['box']))
+                searched.update(result[2])
+                retrieved.extend(x for x in result[2] if x not in retrieved)
+                sub_query_analyses[:] = list(result[5])
+                progress = self._progress(owner, cid, rid)
+                progress['image_ids'] = list(retrieved)
+                progress['sub_query_analyses'] = list(sub_query_analyses)
+                if 'plan' in progress and sub_query_analyses:
+                    progress['plan']['sub_queries'] = [a['query'] for a in sub_query_analyses if a.get('query')]
             return result
 
-        async def compute_people_roster(scope_ids, limit):
+        async def compute_people_roster(scope_ids, limit, cache_file=None, key=None):
             roster_until = time.monotonic() + 900  # one-off work, not bounded by the question's time budget
 
             async def patient(*args, **kwargs):
@@ -805,16 +1040,49 @@ class ReasoningQA:
                         if attempt == 4 or time.monotonic() + 20 * (attempt + 1) > roster_until:
                             raise
                         await asyncio.sleep(20 * (attempt + 1))
-            """Everyone who takes part: frames chosen from the metadata of every image (the most crowded one,
-            then one per frequent clothing group) are shown together, and the model lists each distinct
-            person once with the frames where that person appears."""
+            """Everyone who takes part: frames chosen via sub-queries and metadata diversity across the session
+            are compared against the most crowded anchor frame so each distinct person is listed once."""
             engine = self.service.search_engine
             store = engine.image_metadata
             allowed = set(scope_ids)
             ordered_ids = [x for x in engine.vector_index.ids if x in allowed]
-            frames = coverage_frames(store, ordered_ids, limit)
+            matcher = getattr(engine, 'metadata_matcher', None)
+            smart_specs = None
+            if matcher is not None and len(ordered_ids) > max(limit * 2, 12):
+                try:
+                    signals = summarize_corpus_signals(store, ordered_ids)
+                    smart_plan = await invoke('subquery_planning', SmartSubQueryPlan, dict(
+                        question=plan.question,
+                        language=req.answer_language,
+                        corpus_signals=signals,
+                        instructions=(
+                            'Design 6 complementary English visual sub-queries (with a short label and rationale '
+                            'in the answer language) to find EVERY distinct participant across this session. '
+                            'Sub-query 1 targets peak simultaneous gatherings; Sub-queries 2-6 MUST specifically '
+                            'target uncovered_groups (outfits/garments not present in the anchor frame), distinct '
+                            'time-of-day shifts from hour_peaks, and peripheral zones (dining table, sink/stove '
+                            'shifts, living room sofa, refrigerator) in clear 2-6 person views.'
+                        ),
+                    ))
+                    smart_specs = [s.model_dump() for s in smart_plan.sub_queries]
+                except Exception as exc:
+                    log.warning('qa_subquery_planning_fallback request_id=%s error=%s', rid, type(exc).__name__)
+                    smart_specs = None
+            frames, sub_plans = select_people_subquery_frames(
+                store, ordered_ids, limit, matcher=matcher,
+                custom_subqueries=plan.sub_queries, custom_labels=plan.sub_query_goals,
+                smart_specs=smart_specs, vi=vi)
             if len(frames) < 2:
                 return None
+            if sub_plans:
+                plan.sub_queries = [sp['query'] for sp in sub_plans]
+                progress = self._progress(owner, cid, rid)
+                if 'plan' in progress:
+                    progress['plan']['sub_queries'] = list(plan.sub_queries)
+                progress['sub_query_analyses'] = [dict(sp) for sp in sub_plans]
+            searched.update(frames)
+            retrieved.extend(x for x in frames if x not in retrieved)
+            self._progress(owner, cid, rid)['image_ids'] = list(retrieved)
             self.stage(owner, cid, 'observing', rid)
             images = []
             for image_id in frames:
@@ -824,8 +1092,15 @@ class ReasoningQA:
                 images.append(bundle.items[0])
             most = max(len(store.get(x).people) if store.get(x) else 0 for x in frames)
             anchor, others = frames[0], frames[1:]
-            match_rule = ('Match people by face, hair, build, glasses and head-mounted camera first, clothing second; '
-                          'people turn, bend and move between frames, so the same person can look different. ')
+            match_rule = (
+                'All frames come from one day in the same house, so each participant keeps the same primary '
+                'shirt/top (they may only add or remove an apron, open outer jacket, cap, or head-mounted camera). '
+                'Match to a listed person ONLY when gender, hair/build AND primary top/shirt color-and-style match. '
+                'Anyone wearing a clearly different primary top (e.g. black top vs white top, striped sweater vs '
+                'plain shirt, short-sleeved t-shirt/polo/sports jersey vs long-sleeved button-down/plaid shirt, '
+                'white chef coat vs casual shirt) MUST be marked same_as="new". '
+            )
+            frame_matched_anchor: dict[str, set[str]] = {}
             try:
                 # 1. The most crowded frame: its people are certainly different people.
                 base = await patient('rostering', Roster, until=roster_until, data=dict(
@@ -841,7 +1116,7 @@ class ReasoningQA:
                 # 2. Every other frame next to the anchor: who here is not one of the listed people?
                 labels = {p.label.strip().casefold() for p in base.people}
 
-                gate = asyncio.Semaphore(4)  # a burst of 20+ calls trips per-minute limits on every key
+                gate = asyncio.Semaphore(6)  # bounded burst across multi-key pool
 
                 async def newcomers(frame):
                     async with gate:
@@ -863,13 +1138,21 @@ class ReasoningQA:
                                       + match_rule + 'Say "new" when you are not sure: a later step removes '
                                       'duplicates.')),
                         images=[evidence[anchor], evidence[frame]])
-                    return [(RosterPerson(label='new', appearance=p.appearance or 'person', image_ids=[frame],
-                                          box=p.box), frame)
-                            for p in found.people if p.same_as.strip().casefold() not in labels]
+                    matched_here = frame_matched_anchor.setdefault(frame, set())
+                    out_new = []
+                    for p in found.people:
+                        tag = p.same_as.strip()
+                        if tag.casefold() in labels:
+                            matched_here.add(tag.upper() if tag.lower().startswith('p') else tag)
+                        else:
+                            out_new.append((RosterPerson.model_construct(
+                                label='new', appearance=p.appearance or 'person', image_ids=[frame], box=p.box
+                            ), frame))
+                    return out_new
 
-                # Each comparison sometimes misses a newcomer, and runs differ: two independent passes are
-                # combined (the merge below removes the duplicates this creates).
-                passes = max(1, int(getattr(self.service.settings, 'qa_roster_passes', 2)))
+                # Each comparison sometimes misses a newcomer, and runs differ: one pass uses the metadata
+                # checklist and "new when unsure", keeping calls well within one request budget.
+                passes = max(1, int(getattr(self.service.settings, 'qa_roster_passes', 1)))
                 jobs = [f for _ in range(passes) for f in others]
                 try:
                     asyncio.get_running_loop()
@@ -878,23 +1161,113 @@ class ReasoningQA:
                     batches = [await newcomers(f) for f in jobs]
                 candidates = [item for batch in batches for item in batch]
 
-                # 3. The same newcomer can appear in several frames: group the candidates.
+                # 3. The same newcomer can appear in several frames: group ALL candidates cleanly.
                 if candidates:
-                    shown = list(dict.fromkeys(frame for _, frame in candidates))[:10]
-                    merged = await patient('rostering', Roster, until=roster_until, data=dict(
-                        question=plan.question, language=req.answer_language, frames=[anchor] + shown,
-                        listed_people=known,
-                        candidates=[dict(id=f'C{i + 1}', frame=frame, appearance=p.appearance, box=p.box)
-                                    for i, (p, frame) in enumerate(candidates) if frame in shown],
-                        instructions=(f'The first image ({anchor}) shows the listed people. Each candidate is a '
-                                      'person seen in the given later frame. Drop every candidate who is one of '
-                                      'the listed people, and group candidates who are the same person seen in '
-                                      'several frames. ' + match_rule + 'Return one entry per remaining distinct '
-                                      'person (not the listed ones): a label, an appearance phrase, image_ids '
-                                      '= the later frames where that person appears, and box = the box of that '
-                                      'person in image_ids[0] (copy it from the matching candidate).')),
-                        images=[evidence[anchor]] + [evidence[f] for f in shown])
-                    listed += [(p, p.image_ids) for p in merged.people]
+                    shown = list(dict.fromkeys(frame for _, frame in candidates))[:4]
+
+                    def merge_crops():
+                        # With only 4 whole frames for 20+ candidates, Gemini matched by text and assigned
+                        # every candidate to an anchor person: a crop per person lets it compare by sight.
+                        loader = self.service.evidence_loader
+                        people_boxes = [(anchor, p.box, p.label.strip().upper()) for p in base.people]
+                        people_boxes += [(frame, p.box, f'C{i + 1}') for i, (p, frame) in enumerate(candidates)]
+                        return [person_crop(loader.resolve_safe_path(image_id), image_id, box, label)
+                                for image_id, box, label in people_boxes if box and is_valid_normalized_box(box)][:60]
+                    try:
+                        crops = await asyncio.to_thread(merge_crops)
+                    except Exception as exc:  # without crops the step still has the frames and the descriptions
+                        log.warning('qa_roster_crops_failed request_id=%s error=%s', rid, exc)
+                        crops = []
+                    cropped = {c.evidence_id for c in crops}
+                    # One decision per candidate (listed person or newcomer group): asked for a list of people,
+                    # Gemini re-listed the anchor people and dropped every newcomer.
+                    grouping = await patient('rostering', CandidateGroups, until=roster_until, data=dict(
+                        question=plan.question, language=req.answer_language,
+                        frames=[anchor] + ([] if crops else shown),
+                        listed_people=[{**k, 'crop': k['label'].strip().upper() in cropped} for k in known],
+                        candidates=[dict(id=f'C{i + 1}', frame=frame, appearance=p.appearance, box=to_box_2d(p.box),
+                                         crop=f'C{i + 1}' in cropped)
+                                    for i, (p, frame) in enumerate(candidates)],
+                        instructions=(f'The first image ({anchor}) shows the listed people. Each listed person and '
+                                      'candidate with crop=true also has its own crop image whose evidence ID is its '
+                                      'label (P3) or id (C5): compare those crops BY SIGHT (face, hair, build, glasses '
+                                      'or head camera, clothes) and trust them over the text descriptions. A candidate '
+                                      'is a listed person only when its crop clearly shows the same person. '
+                                      'Each candidate C1..Cn was '
+                                      'ALREADY flagged against the anchor frame as a likely NEW person. Return one '
+                                      'assignment for EVERY candidate: candidate_id and person = the listed label '
+                                      '(P1, P2, ...) ONLY when gender AND primary top color/garment clearly match that '
+                                      'listed person, otherwise a newcomer group N1, N2, ... Candidates in different '
+                                      'frames that are the SAME newcomer share one N group. NEVER assign to a listed '
+                                      'person anyone wearing a primary garment absent from listed_people (e.g. a woman '
+                                      'in a black top/jacket when the only listed woman wears white, a white chef coat, '
+                                      'a horizontal striped sweater, a short-sleeved sports jersey/polo, or a '
+                                      'short-sleeved t-shirt + cap). ' + match_rule)),
+                        images=[evidence[anchor]] + (crops or [evidence[f] for f in shown]))
+                    by_id = {f'C{i + 1}': item for i, item in enumerate(candidates)}
+                    groups: dict[str, list[str]] = {}
+                    for a in grouping.assignments:
+                        cid_ = a.candidate_id.strip().upper()
+                        if cid_ in by_id and not any(cid_ in g for g in groups.values()):
+                            groups.setdefault(a.person.strip().upper(), []).append(cid_)
+                    log.info('qa_roster_merge request_id=%s candidates=%d crops=%s groups=%s', rid, len(candidates), sorted(cropped), groups)
+                    known_attrs = {k['label'].strip().upper(): (k['appearance'], attributes(k['appearance'])) for k in known}
+                    log.info('qa_roster_assign request_id=%s %s', rid, json.dumps([
+                        dict(c=c, to=person, cand=by_id[c][0].appearance[:90],
+                             listed=known_attrs[person][0][:90] if person in known_attrs else None,
+                             sim=attribute_similarity(attributes(by_id[c][0].appearance), known_attrs[person][1])
+                             if person in known_attrs else None)
+                        for person, members in groups.items() for c in members], ensure_ascii=False))
+                    assigned, newcomer_groups = resolve_candidate_groups(
+                        groups, {c: by_id[c][0].appearance for c in by_id},
+                        {k['label'].strip().upper(): k['appearance'] for k in known})
+                    log.info('qa_roster_checked request_id=%s assigned=%s newcomers=%s', rid, assigned, newcomer_groups)
+                    merged_people = []
+                    for person, members in [*assigned.items(),
+                                            *((f'N{i}', g) for i, g in enumerate(newcomer_groups, 1))]:
+                        members = sorted(members, key=lambda c: not by_id[c][0].box)  # a member with a box first
+                        first = by_id[members[0]][0]
+                        merged_people.append(RosterPerson.model_construct(
+                            label=person, appearance=first.appearance, box=first.box,
+                            image_ids=list(dict.fromkeys(by_id[c][1] for c in members))))
+                    unique_candidate_frames = {frame for _, frame in candidates}
+                    if len(candidates) >= 4 and len(unique_candidate_frames) >= 3 and not groups:
+                        # Deterministic fallback: group candidates by appearance attributes if model wiped them.
+                        grouped_attrs = []
+                        for p, frame in candidates:
+                            attr = attributes(p.appearance)
+                            placed = False
+                            for g_attr, g_people in grouped_attrs:
+                                if attribute_similarity(attr, g_attr) >= 0.72:
+                                    g_people.append((p, frame))
+                                    placed = True
+                                    break
+                            if not placed:
+                                grouped_attrs.append((attr, [(p, frame)]))
+                        merged_people = [
+                            RosterPerson.model_construct(
+                                label=f'N{idx}',
+                                appearance=grp[0][0].appearance,
+                                image_ids=list(dict.fromkeys(f for _, f in grp)),
+                                box=grp[0][0].box,
+                            )
+                            for idx, (_, grp) in enumerate(grouped_attrs, 1)
+                        ]
+                    for p in merged_people:
+                        # A candidate assigned to a listed person adds frames to that person, not a new one.
+                        i = next((j for j, (q, _) in enumerate(listed)
+                                  if q.label.strip().casefold() == (p.label or '').strip().casefold()), None)
+                        if i is None:
+                            listed.append((p, p.image_ids))
+                        else:
+                            q, ids = listed[i]
+                            ids = ids + [x for x in p.image_ids if x not in ids]
+                            if not (q.box and is_valid_normalized_box(q.box)) and p.box and p.image_ids:
+                                # The anchor step gave no box: show the person where a matched candidate has one.
+                                q = RosterPerson.model_construct(label=q.label, appearance=q.appearance,
+                                                                 box=p.box, image_ids=[p.image_ids[0]])
+                                ids = [p.image_ids[0]] + [x for x in ids if x != p.image_ids[0]]
+                            listed[i] = (q, ids)
             except Exception as exc:  # the older per-crop estimate still runs
                 log.warning('qa_roster_failed request_id=%s error=%s', rid, getattr(exc, 'message', exc))
                 return None
@@ -911,38 +1284,92 @@ class ReasoningQA:
                       for p, ids in people]
             entries = []
             for number, (p, ids) in enumerate(people, 1):
-                box = p.box if p.box and is_valid_normalized_box(p.box) and (p.image_ids or [None])[0] == ids[0] else None
+                box = p.box if p.box and is_valid_normalized_box(p.box) and (p.image_ids or ids)[0] == ids[0] else None
                 entries.append(dict(label=f'P{number}', appearance=p.appearance, image_id=ids[0],
                                     image_ids=ids, box=box))
-                if box is not None:
-                    output_regions.setdefault(ids[0], []).append(QARegion(label=f'P{number}', box=box))
+            roster_sub_analyses = []
+            for sp in sub_plans:
+                sel = list(sp.get('selected_ids') or [])
+                sel_set = set(sel)
+                new_here = [e['label'] for e in entries if e['image_id'] in sel_set]
+                also_here = sorted({
+                    *(e['label'] for e in entries if e['image_id'] not in sel_set and any(f in sel_set for f in e.get('image_ids', []))),
+                    *(lbl for f in sel for lbl in frame_matched_anchor.get(f, set())),
+                })
+                matched_ids = [f for f in sel if any(f in e.get('image_ids', []) for e in entries) or frame_matched_anchor.get(f)]
+                if vi:
+                    parts = []
+                    if new_here:
+                        parts.append(f"Ghi nhận {len(new_here)} người ({', '.join(new_here)})")
+                    if also_here:
+                        parts.append(f"Xác nhận trùng/lặp lại: {', '.join(also_here[:6])}")
+                    summary = ' · '.join(parts) if parts else f"Đã đối chiếu {len(sel)} khung"
+                else:
+                    parts = []
+                    if new_here:
+                        parts.append(f"Recorded {len(new_here)} people ({', '.join(new_here)})")
+                    if also_here:
+                        parts.append(f"Matched existing: {', '.join(also_here[:6])}")
+                    summary = ' · '.join(parts) if parts else f"Compared {len(sel)} frames"
+                roster_sub_analyses.append({
+                    **sp,
+                    'matched_ids': matched_ids,
+                    'new_people': new_here,
+                    'summary': summary,
+                })
             log.info('qa_roster request_id=%s frames=%d people=%d crowded=%d', rid, len(frames), len(people), most)
-            return len(people), claims, frames, most, entries
+            built_result = (len(people), claims, frames, most, entries, roster_sub_analyses)
+            save_roster_cache(cache_file, key, built_result)
+            return built_result
+
+        def scene_meta_scores(items):
+            matcher = getattr(self.service.search_engine, 'metadata_matcher', None)
+            if matcher is None:
+                return {}
+            query_text = kis_meta[0] or ' '.join(plan.queries[:1]) or plan.question
+            detail_list = kis_meta[1] if kis_meta[1] is not None else plan.detail_queries
+            values = matcher.match(query_text, detail_list)
+            index_of = {x: i for i, x in enumerate(matcher.ids)}
+            return {o.image_id: float(values[index_of[o.image_id]]) for o in items if o.image_id in index_of}
 
         async def choose_scene(contenders):
-            """The frame that shows the described moment, chosen by comparing up to 4 frames at once."""
-            ranked = rank_scene_matches(contenders, retrieved)[:4]
-            key = tuple(o.image_id for o in ranked)
-            if key in scene_choices:
-                return next((o for o in ranked if o.image_id == scene_choices[key]), None)
-            try:
-                choice = await invoke('choosing', SceneChoice, dict(
-                    question=plan.question, conditions=condition_data(), language=req.answer_language,
-                    frames=[dict(image_id=o.image_id, earlier_reading=o.observation) for o in ranked],
-                    instructions=(
-                        'These frames come from one fixed kitchen camera. Look at all of them together and '
-                        'pick the one frame that shows the described moment: every described person with '
-                        'the described clothing doing the described action, with the described objects. '
-                        'Earlier readings can be wrong. Return image_id of that frame, or none_match=true '
-                        'if no frame shows it. Do not count anything here.')),
-                    [evidence[o.image_id] for o in ranked])
-            except Exception as exc:  # the comparison only refines the choice; on any failure keep the old one
-                log.warning('qa_scene_choice_failed request_id=%s error=%s', rid, getattr(exc, 'message', exc))
-                return None
-            scene_choices[key] = None if choice.none_match else choice.image_id
-            if choice.none_match:
-                return None
-            return next((o for o in ranked if o.image_id == choice.image_id), None)
+            """The frame that shows the described moment, comparing up to 2 diverse batches of 4 frames."""
+            ranked = rank_scene_matches(contenders, retrieved, scene_meta_scores(contenders))
+            distinct, same = [], []
+            for o in ranked:
+                (same if any(same_event(o.image_id, x.image_id) for x in distinct) else distinct).append(o)
+            ordered = (distinct + same)[:8]
+            rejected_by_choice = set()
+            for offset in range(0, len(ordered), 4):
+                batch = ordered[offset:offset + 4]
+                key = tuple(o.image_id for o in batch)
+                if key in scene_choices:
+                    chosen_id = scene_choices[key]
+                    if chosen_id is not None:
+                        return next((o for o in batch if o.image_id == chosen_id), None), rejected_by_choice
+                    rejected_by_choice.update(key)
+                    continue
+                try:
+                    choice = await invoke('choosing', SceneChoice, dict(
+                        question=plan.question, conditions=condition_data(), language=req.answer_language,
+                        frames=[dict(image_id=o.image_id, earlier_reading=o.observation) for o in batch],
+                        instructions=(
+                            'These frames come from one fixed kitchen camera. Look at all of them together and '
+                            'pick the one frame that shows the described moment: every described person with '
+                            'the described clothing doing the described action, with the described objects. '
+                            'Earlier readings can be wrong. Return image_id of that frame, or none_match=true '
+                            'if no frame shows it. Do not count anything here.')),
+                        [evidence[o.image_id] for o in batch])
+                except Exception as exc:  # the comparison only refines the choice; on any failure keep the old one
+                    log.warning('qa_scene_choice_failed request_id=%s error=%s', rid, getattr(exc, 'message', exc))
+                    return None, set()
+                scene_choices[key] = None if choice.none_match else choice.image_id
+                if not choice.none_match:
+                    chosen_obs = next((o for o in batch if o.image_id == choice.image_id), None)
+                    if chosen_obs is not None:
+                        return chosen_obs, rejected_by_choice
+                rejected_by_choice.update(key)
+            return None, rejected_by_choice
 
         def metadata_note(image_id):
             """Short text from the image metadata for the reader (who is where, wearing and doing what)."""
@@ -956,9 +1383,12 @@ class ReasoningQA:
                 question=plan.question, operation=plan.operation, subject=plan.subject,
                 needs_visible_count=any(s.field == 'visible_count' for s in plan.processing_steps),
                 conditions=condition_data(), language=req.answer_language,
+                **({'sub_queries': plan.sub_queries} if plan.sub_queries else {}),
                 manifest=[dict(evidence_id=x.evidence_id, image_id=x.image_id, view=x.kind, box=x.box,
                     proposals=detection_hints(x.image_id) if x.kind == 'full_image' else [],
                     notes=metadata_note(x.image_id) if x.kind == 'full_image' else None,
+                    **({'matched_sub_queries': image_subqueries[x.image_id]}
+                       if x.kind == 'full_image' and image_subqueries.get(x.image_id) else {}),
                     sequence=self.catalog.records[x.image_id].model_dump()
                     if plan.question_type == 'temporal' and x.image_id in self.catalog.records else None)
                     for x in images],
@@ -966,18 +1396,33 @@ class ReasoningQA:
                     'Return compact JSON with one observation per full image ID. Omit inapplicable '
                     'optional fields. Limit observation to one short phrase; omit condition detail '
                     'unless it explains uncertainty. Return a status for every numbered condition. Joint '
-                    'conditions must apply to the same named subject/object. An open door does not prove '
+                    + ('When sub_queries are provided, an image has context_match="yes" if it clearly '
+                       'supports ANY ONE of the sub_queries (especially its matched_sub_queries); state the '
+                       'specific facts seen for that sub-query in observation. ' if plan.sub_queries else '')
+                    + 'conditions must apply to the same named subject/object, and distinct described people '
+                    'must be different individuals (never reuse one person for two roles). Match garment '
+                    'color placement on the garment itself (e.g. white on top and dark on the bottom of '
+                    'the shirt, not white shirt + dark pants). An open door does not prove '
                     'who opened it. Use unclear when a condition cannot be seen. Only for count_visible '
                     'or count_max or count_distinct_people or count_distinct_objects, or when needs_visible_count is true, output one box per clearly visible target with a short '
-                    'label like P1 and box=[x1,y1,x2,y2] as exactly four numeric coordinates '
-                    'from 0 to 1 rounded to at most three decimals; x1<x2 and y1<y2. '
-                    'Do not return points, polygons, pixel coordinates or nested arrays. '
+                    'label like P1 and box_2d=[top,left,bottom,right] in the 0 to 1000 coordinate system. '
+                    'For count_visible the conditions only pick the frame: box EVERY visible instance of '
+                    'subject in it, also those that do not meet the conditions (subject person means every '
+                    'visible person). '
+                    'Enclose only the visible part of that single target, never several people or their surroundings. '
+                    + ('Detector proposals in the manifest are already in box_2d=[top,left,bottom,right] (0 to 1000) '
+                       'format; copy or refine them directly. '
+                       if use_box_2d else
+                       'Detector proposals in the manifest are normalized [left,top,right,bottom] hints; '
+                       'convert them to the specified box_2d format before returning any region. ')
+                    + 'Do not return points, polygons, pixel coordinates or nested arrays. '
                     'notes are automatic text descriptions of the frame written earlier; they can be wrong '
                     'or incomplete. Use them only to find people and objects quickly, and decide every '
                     'condition, attribute and count from the image itself. '
                     'Check proposals for false positives and missed instances. Use count_visibility=complete '
                     'for a supported visible count, partial for an incomplete count, and unknown when '
-                    'no reliable count is possible. Only for temporal questions use state and subject_key. '
+                    'no reliable count is possible. Never return count_visibility=complete with empty '
+                    'regions when any target instance is visible. Only for temporal questions use state and subject_key. '
                     + ('For this distinct-object task the server counts Grounding DINO proposals when an image has them; '
                        'still return one box per visible instance so images without proposals can be counted. '
                        if uses_detector_regions(plan) else '')
@@ -1010,6 +1455,14 @@ class ReasoningQA:
                     if all(iou(region.box, other.box) < .7 for other in regions):
                         regions.append(region)
                 item.regions = regions
+                counting_mode = (plan.operation in {'count_visible', 'count_max', 'count_distinct_people', 'count_distinct_objects'}
+                                 or any(s.field == 'visible_count' for s in plan.processing_steps))
+                if counting_mode and not uses_detector_regions(plan) and not item.regions and item.count_visibility in ('complete', 'partial'):
+                    # Missing/dropped boxes must not turn a populated scene into a false 0 count.
+                    if detection_hints(item.image_id) or (
+                        is_people_subject(plan.subject) and plan.known_conditions and item.context_match in ('yes', 'unclear')
+                    ):
+                        item.count_visibility = 'unknown'
                 if uses_detector_regions(plan):
                     if item.image_id in qa_detections:
                         # Detector boxes give stable crops for cosine grouping across images.
@@ -1136,6 +1589,8 @@ class ReasoningQA:
                 return False
             if plan.question_type == 'temporal' or (corpus_scan and not distinct_people):
                 return False  # Exhaustive scans and event counts need every image.
+            if subquery_top_ids and any(x not in seen for x in subquery_top_ids):
+                return False  # Read at least the top frame from every sub-query before stopping early.
             if distinct_people:
                 try:
                     await embed_now()
@@ -1191,16 +1646,25 @@ class ReasoningQA:
             return stable
 
         async def run():
-            nonlocal plan, draft, rounds, partial, reason, message, exact_people, reviewed_max, indexed_count, roster
+            nonlocal plan, original_plan, draft, rounds, partial, reason, message, exact_people, reviewed_max, indexed_count, roster
             nonlocal scope_ids, people_candidate_count, corpus_aggregate, observation_budget_exhausted, stopped_early, early_stop_disabled, skipped_ids
-            plan = await invoke('planning', Plan, dict(question=req.question, language=req.answer_language,
-                history=history, selected_image=req.image_id, scope=req.scope.model_dump() if req.scope else None,
+            self.stage(owner, cid, 'planning', rid)
+            plan = repeated_plan or await plan_store.get(interpretation_key, Plan)
+            if plan is None:
+                plan = await invoke('planning', Plan, dict(question=question, language=req.answer_language,
+                history=prompt_history, selected_image=req.image_id, scope=request_data['scope'],
                 verified_sequence_available=bool(self.catalog.records),
                 instructions=(
                     'Resolve follow-ups into standalone questions; use previous_evidence only for the '
                     'images of the last answer. Set operation and answer_scope explicitly. Separate the '
                     'answer operation from scene conditions: how many people when a person opens a '
-                    'fridge is count_visible, not count_events. Only event frequency is count_events; '
+                    'fridge is count_visible, not count_events. A question that first describes one moment '
+                    '(e.g. "in the image where a person holds a laptop to the camera, ...", "when someone '
+                    'opens the fridge, ...") and then asks about it is single-scene (answer_scope=scene): '
+                    'the description goes into queries, known_conditions and conditions, and subject is only '
+                    'what is asked. "How many people (in total)" there means every person visible in that '
+                    'frame (count_visible, subject=person), never the session total and never only the '
+                    'described person. Only event frequency is count_events; '
                     'before/after/duration is temporal_relation. A visible object count is scene or '
                     'per_image. If the question asks for the total number of distinct people '
                     'without identifying a specific image, use count_distinct_people with corpus scope, '
@@ -1220,13 +1684,47 @@ class ReasoningQA:
                     '3 optional short detail_queries suitable for region retrieval. Use known facts '
                     'only; never guess the answer. processing_steps are optional bounded operations on '
                     'per-image observations: count counts image records; visible_count is only available '
-                    'for complete visual counts. aggregate sums visible appearances, never unique people. ' + QA_RULES
+                    'for complete visual counts. aggregate sums visible appearances, never unique people. '
+                    'Distinguish two question archetypes for sub_queries: '
+                    '(1) Single-scene KIS + QA (one described moment/image where you count, identify or '
+                    'describe something in that image, answer_scope=scene): set sub_queries=[]. '
+                    '(2) Multi-image synthesis QA (comparing two or more moments/people, answering '
+                    'multi-part questions across different scenes, or counting distinct people/objects '
+                    'across the session): populate sub_queries with 2 to 6 distinct, self-contained '
+                    'English visual search queries, each targeting one specific sub-scene, area (e.g. '
+                    'kitchen island, stove/counter, refrigerator, dining table, living room sofa) or '
+                    'participant/activity group needed to gather complete evidence. When sub_queries '
+                    'describe separate moments (answer_scope=comparison), put each moment\'s visual '
+                    'details inside its own sub_query rather than in known_conditions. ' + QA_RULES
                 )))
-            plan = apply_distinct_scope(plan, req)
+                plan = await plan_store.remember(interpretation_key, plan)
+            original_plan = plan.model_dump()
+            plan = scene_scoped_count(apply_distinct_scope(plan, req), req)
+            is_distinct = plan.operation in {'count_distinct_people', 'count_distinct_objects'}
+            plan.sub_queries = list(dict.fromkeys(q.strip() for q in plan.sub_queries if q.strip()))
+            if (explicit_single_image_question(req.question, req.image_id)
+                    or plan.context_source == 'previous_evidence'
+                    or (plan.answer_scope == 'scene' and plan.operation == 'count_visible')):
+                plan.sub_queries = []
+            elif not plan.sub_queries and len(plan.queries) >= 2 and (
+                    plan.operation == 'compare'
+                    or (plan.question_type == 'multi_image' and plan.answer_scope in {'comparison', 'per_image'})):
+                plan.sub_queries = list(dict.fromkeys(q.strip() for q in plan.queries if q.strip()))
+            if len(plan.sub_queries) < 2:
+                plan.sub_queries = []
+            elif not is_distinct and plan.operation not in {'count_max', 'count_events', 'temporal_relation'}:
+                if plan.answer_scope == 'scene' and plan.operation in {'describe', 'find', 'compare'}:
+                    plan.question_type = 'multi_image'
+                    plan.answer_scope = 'comparison'
+                if plan.answer_scope == 'comparison' and not plan.processing_steps:
+                    # Separate sub-queries target separate scenes; KisFinder checks each sub-query's own conditions.
+                    plan.known_conditions = []
+                    plan.conditions = []
             self._progress(owner, cid, rid)['plan'] = {
                 'question': plan.question, 'subject': plan.subject, 'operation': plan.operation,
                 'answer_scope': plan.answer_scope, 'known_conditions': plan.known_conditions,
                 'information_needed': plan.information_needed, 'queries': plan.queries,
+                'sub_queries': plan.sub_queries,
                 'detail_queries': plan.detail_queries,
                 'conditions': [c.model_dump(exclude_none=True) for c in plan.conditions],
                 'clarification': plan.clarification,
@@ -1255,7 +1753,7 @@ class ReasoningQA:
                 reason = 'unverified_sequence'
                 message = ('Chưa có thứ tự ảnh được xác minh để đếm số lần sự kiện. Cần bổ sung danh mục chuỗi ảnh.'
                            if req.answer_language == 'vi' else 'Verified image sequence ordering is required to count events.')
-            previous_ids = history[-1]['image_ids'] if history and plan.context_source == 'previous_evidence' else []
+            previous_ids = context_ids if plan.context_source == 'previous_evidence' else []
             if plan.context_source == 'previous_evidence' and not previous_ids:
                 reason = 'missing_context'
                 message = 'Bạn muốn hỏi trên ảnh nào? Hãy chọn ảnh hoặc mô tả cảnh cần hỏi.' if req.answer_language == 'vi' else 'Which image do you mean? Select an image or describe the scene.'
@@ -1378,23 +1876,95 @@ class ReasoningQA:
                     candidates = [req.image_id] if not seen else []
                 elif previous_ids and not distinct_people:
                     candidates = [x for x in previous_ids if self.service.search_engine.has_id(x) and self.catalog.allowed(x, req.scope)]
-                elif kis_finder is not None and not distinct_people and queries:
+                elif kis_finder is not None and not distinct_people and (queries or plan.sub_queries):
                     # The scene is found by image search (planner, region search with conditions and
                     # metadata, verifier with close-ups); QA reads the confirmed frames first.
-                    description = '; '.join(dict.fromkeys(x for x in queries[:1] + plan.known_conditions if x.strip()))
-                    if description not in kis_cache:
+                    if req.retrieval_query:
+                        kis_descriptions = [req.retrieval_query]
+                    elif round_index == 0:
+                        if len(plan.sub_queries) >= 2:
+                            kis_descriptions = plan.sub_queries[:6]
+                        elif plan.operation == 'compare' and len(plan.queries) >= 2:
+                            kis_descriptions = list(dict.fromkeys(q.strip() for q in plan.queries if q.strip()))[:3]
+                        else:
+                            kis_descriptions = [plan.question if history else question]
+                    else:
+                        refined = list(dict.fromkeys(q.strip() for q in queries if q.strip()))[:3]
+                        kis_descriptions = [
+                            '; '.join(dict.fromkeys(x for x in [q] + plan.known_conditions if x.strip()))
+                            for q in refined
+                        ]
+                    missing_desc = [d for d in kis_descriptions if d not in kis_cache]
+                    if missing_desc:
                         self.stage(owner, cid, 'kis', rid)
-                        kis_cache[description] = await kis_finder.find(description, req.answer_language)
-                    found = kis_cache[description]
-                    kis_confirmed.update(found.confirmed)
-                    self._progress(owner, cid, rid)['kis'] = {**found.plan, 'confirmed': sorted(found.confirmed),
-                                                             'rejected': sorted(found.rejected)}
-                    candidates = [x for x in found.ordered
-                                  if self.service.search_engine.has_id(x) and self.catalog.allowed(x, req.scope)]
+                        try:
+                            asyncio.get_running_loop()
+                            parallel_kis = len(missing_desc) > 1
+                        except RuntimeError:
+                            parallel_kis = False
+                        if parallel_kis:
+                            found_list = await asyncio.gather(
+                                *(kis_finder.find(d, req.answer_language) for d in missing_desc)
+                            )
+                            for d, found_item in zip(missing_desc, found_list):
+                                kis_cache[d] = found_item
+                        else:
+                            for d in missing_desc:
+                                kis_cache[d] = await kis_finder.find(d, req.answer_language)
+                    if len(kis_descriptions) == 1:
+                        found = kis_cache[kis_descriptions[0]]
+                        kis_meta[0] = found.plan.get('query') or None
+                        kis_meta[1] = found.plan.get('details')
+                        kis_confirmed.update(found.confirmed)
+                        self._progress(owner, cid, rid)['kis'] = {**found.plan, 'confirmed': sorted(found.confirmed),
+                                                                 'rejected': sorted(found.rejected)}
+                        candidates = [x for x in found.ordered
+                                      if self.service.search_engine.has_id(x) and self.catalog.allowed(x, req.scope)]
+                        subquery_top_ids = []
+                    else:
+                        results = [kis_cache[d] for d in kis_descriptions]
+                        kis_confirmed.update(*(r.confirmed for r in results))
+                        rejected_union = set().union(*(r.rejected for r in results)) - kis_confirmed
+                        self._progress(owner, cid, rid)['kis'] = {
+                            'sub_queries': [{'input': d, **r.plan, 'confirmed': sorted(r.confirmed)}
+                                            for d, r in zip(kis_descriptions, results)],
+                            'confirmed': sorted(kis_confirmed),
+                            'rejected': sorted(rejected_union),
+                        }
+                        per_subquery = [
+                            [x for x in r.ordered if self.service.search_engine.has_id(x) and self.catalog.allowed(x, req.scope)]
+                            for r in results
+                        ]
+                        for d, ids_for_d in zip(kis_descriptions, per_subquery):
+                            for img_id in ids_for_d[:6]:
+                                existing_sq = image_subqueries.setdefault(img_id, [])
+                                if d not in existing_sq:
+                                    existing_sq.append(d)
+                        subquery_top_ids = list(dict.fromkeys(lst[0] for lst in per_subquery if lst))
+                        if round_index == 0:
+                            sub_query_analyses[:] = [
+                                {
+                                    'index': idx + 1,
+                                    'label': (plan.sub_query_goals[idx]
+                                              if idx < len(plan.sub_query_goals) and plan.sub_query_goals[idx].strip()
+                                              else (f'Nhánh {idx + 1}' if vi else f'Sub-query {idx + 1}')),
+                                    'query': d,
+                                    'rationale': (plan.sub_query_rationales[idx]
+                                                  if idx < len(plan.sub_query_rationales) else ''),
+                                    'candidate_count': len(ids_for_d),
+                                    'selected_ids': ids_for_d[:4],
+                                    'matched_ids': [],
+                                    'summary': '',
+                                }
+                                for idx, (d, ids_for_d) in enumerate(zip(kis_descriptions, per_subquery))
+                            ]
+                            self._progress(owner, cid, rid)['sub_query_analyses'] = list(sub_query_analyses)
+                        candidates = interleave_ranks(per_subquery, limit=100)
                     searched.update(candidates)
                 else:
                     ranked = []
-                    for query in queries[:3]:
+                    active_queries = (plan.sub_queries if round_index == 0 and len(plan.sub_queries) >= 2 and not req.retrieval_query else queries)[:6]
+                    for query in active_queries:
                         if not query.strip():
                             continue
                         if previous_ids:
@@ -1420,7 +1990,33 @@ class ReasoningQA:
                                      if match.get('box') and match.get('supported', True)]
                             if boxes:
                                 region_candidates.setdefault(row['id'], []).extend(boxes)
-                        ranked.append([x['id'] for x in found if self.service.search_engine.has_id(x['id']) and self.catalog.allowed(x['id'], req.scope)])
+                        ids_for_q = [x['id'] for x in found if self.service.search_engine.has_id(x['id']) and self.catalog.allowed(x['id'], req.scope)]
+                        ranked.append(ids_for_q)
+                        if len(active_queries) >= 2:
+                            for img_id in ids_for_q[:6]:
+                                existing_sq = image_subqueries.setdefault(img_id, [])
+                                if query not in existing_sq:
+                                    existing_sq.append(query)
+                    if len(ranked) >= 2 and not distinct_people:
+                        subquery_top_ids = list(dict.fromkeys(r[0] for r in ranked if r))
+                        if round_index == 0:
+                            sub_query_analyses[:] = [
+                                {
+                                    'index': idx + 1,
+                                    'label': (plan.sub_query_goals[idx]
+                                              if idx < len(plan.sub_query_goals) and plan.sub_query_goals[idx].strip()
+                                              else (f'Nhánh {idx + 1}' if vi else f'Sub-query {idx + 1}')),
+                                    'query': q,
+                                    'rationale': (plan.sub_query_rationales[idx]
+                                                  if idx < len(plan.sub_query_rationales) else ''),
+                                    'candidate_count': len(ids_for_q),
+                                    'selected_ids': ids_for_q[:4],
+                                    'matched_ids': [],
+                                    'summary': '',
+                                }
+                                for idx, (q, ids_for_q) in enumerate(zip(active_queries, ranked))
+                            ]
+                            self._progress(owner, cid, rid)['sub_query_analyses'] = list(sub_query_analyses)
                     if distinct_people and previous_ids:
                         ranked.append(scope_ids)
                     # Round-robin across query rankings preserves alternative contexts.
@@ -1478,7 +2074,8 @@ class ReasoningQA:
                             chosen.append(x)
                     candidates = chosen + deferred
                 image_limit = corpus_limit if corpus_scan and not distinct_people else distinct_top_k if distinct_people else 24
-                candidates = candidates[:min(8, max(0, image_limit-len(seen)))]
+                round_read_budget = max(8, min(12, len(plan.sub_queries) * 2)) if len(plan.sub_queries) >= 2 and not corpus_scan else 8
+                candidates = candidates[:min(round_read_budget, max(0, image_limit-len(seen)))]
                 zoom_targets = [o for o in observations if (
                     o.context_match == 'unclear' or (o.context_match == 'yes' and o.count_visibility == 'partial')
                 ) and o.image_id not in review_attempted and region_candidates.get(o.image_id)][:2]
@@ -1687,14 +2284,18 @@ class ReasoningQA:
                                       and not any(c.status == 'violated' for c in o.checks)
                                       and o.image_id in evidence]
                         if len({len(o.regions) for o in contenders}) > 1:
-                            chosen_scene = await choose_scene(contenders)
+                            chosen_scene, rejected_by_choice = await choose_scene(contenders)
+                            if rejected_by_choice:
+                                rejected_count_ids.update(rejected_by_choice)
+                                usable = [o for o in usable if o.image_id not in rejected_by_choice]
                             if chosen_scene is not None:
                                 # Picked by looking at the frames together: that confirms the scene.
                                 chosen_scene.context_match = 'yes'
                                 usable = [chosen_scene]
                                 scene_alternatives = [(o.image_id, len(o.regions)) for o in
-                                                      rank_scene_matches(contenders, retrieved)
-                                                      if o is not chosen_scene
+                                                      rank_scene_matches(contenders, retrieved, scene_meta_scores(contenders))
+                                                      if o is not chosen_scene and o.image_id not in rejected_by_choice
+                                                      and o.context_match == 'yes'  # only frames read as the moment
                                                       and len(o.regions) != len(chosen_scene.regions)][:2]
                     if distinct_people:
                         # Each verified co-occurrence supplies a lower bound even when
@@ -1704,14 +2305,7 @@ class ReasoningQA:
                     elif chosen_scene is None and plan.answer_scope == 'scene' and len({len(o.regions) for o in usable}) > 1:
                         # One described moment needs one number: take the frame that fits the description
                         # best and name the other close frames, instead of asking which image to use.
-                        matcher = getattr(self.service.search_engine, 'metadata_matcher', None)
-                        meta_scores = {}
-                        if matcher is not None:
-                            values = matcher.match(' '.join(plan.queries[:1]) or plan.question, plan.detail_queries)
-                            index_of = {x: i for i, x in enumerate(matcher.ids)}
-                            meta_scores = {o.image_id: float(values[index_of[o.image_id]])
-                                           for o in usable if o.image_id in index_of}
-                        ordered = rank_scene_matches(usable, retrieved, meta_scores)
+                        ordered = rank_scene_matches(usable, retrieved, scene_meta_scores(usable))
                         usable = ordered[:1]
                         scene_alternatives = [(o.image_id, len(o.regions)) for o in ordered[1:3]
                                               if len(o.regions) != len(ordered[0].regions)]
@@ -1759,14 +2353,14 @@ class ReasoningQA:
                 elif plan.operation != 'count_max':
                     matching = [o for o in observations if o.context_match == 'yes']
                     if (plan.answer_scope == 'scene' and plan.operation in ('describe', 'find')
-                            and not plan.processing_steps):
+                            and not plan.processing_steps and not plan.sub_queries):
                         # A question about one moment is answered from one frame: neighbouring frames of
                         # the same event show other actions and objects, and mixing them gives a blend.
                         contenders = [o for o in observations if o.context_match in ('yes', 'unclear')
                                       and not any(c.status == 'violated' for c in o.checks)
                                       and o.image_id in evidence]
                         if len(contenders) > 1:
-                            chosen_moment = await choose_scene(contenders)
+                            chosen_moment, _ = await choose_scene(contenders)
                             if chosen_moment is not None:
                                 chosen_moment.context_match = 'yes'
                                 matching = [chosen_moment]
@@ -1783,6 +2377,7 @@ class ReasoningQA:
                         try:
                           draft = await invoke('synthesizing', Draft, dict(question=plan.question,
                             operation=plan.operation, answer_scope=plan.answer_scope,
+                            **({'sub_queries': plan.sub_queries} if plan.sub_queries else {}),
                             aggregation_results=aggregation_results,
                             language=req.answer_language, observations=[x.model_dump() for x in matching],
                             unresolved=[dict(image_id=x.image_id, uncertainty=x.uncertainty,
@@ -1942,23 +2537,27 @@ class ReasoningQA:
                       else f'{count} distinct people appear across {len(scope_ids)} reviewed images.')
         duplicates = []
         if roster is not None:
-            count, claims, roster_frames, crowded, roster_entries = roster
+            count, claims, roster_frames, crowded, roster_entries, roster_sub_analyses = roster
             duplicates = await asyncio.to_thread(self._roster_duplicates, roster_entries)
             merged = {d['b'] for d in duplicates if d.get('merged')}
             count -= len(merged)
+            sub_query_analyses = [
+                {**item, 'new_people': [lbl for lbl in (item.get('new_people') or []) if lbl not in merged]}
+                for item in (roster_sub_analyses or sub_query_analyses)
+            ]
             accepted = True
             partial = False
             short_answer = f'{count} người' if vi else str(count)
             unsure = [d for d in duplicates if not d.get('merged')]
             answer = (f'Khoảng {count} người khác nhau tham gia. Gemini đối chiếu cùng lúc {len(roster_frames)} khung '
-                      f'được chọn từ metadata của toàn bộ {len(scope_ids)} ảnh (khung đông nhất và mỗi nhóm trang phục '
-                      f'một khung); khung đông nhất có {crowded} người cùng lúc. Người chỉ xuất hiện rất ít có thể bị sót.'
+                      f'được chọn từ {len(sub_query_analyses) or 1} truy vấn con và metadata của toàn bộ {len(scope_ids)} ảnh; '
+                      f'khung đông nhất có {crowded} người cùng lúc. Người chỉ xuất hiện rất ít có thể bị sót.'
                       + (f' Đã gộp {len(merged)} người trùng (re-ID và thuộc tính cùng khớp).' if merged else '')
                       + (f' Còn {len(unsure)} cặp nghi trùng cần xem trong "Xem đối tượng".' if unsure else '')
                       if vi else
-                      f'About {count} distinct people take part. Gemini compared {len(roster_frames)} frames chosen from '
-                      f'the metadata of all {len(scope_ids)} images at once; the most crowded frame shows {crowded}. '
-                      'People seen only rarely may be missed.')
+                      f'About {count} distinct people take part. Gemini compared {len(roster_frames)} frames chosen across '
+                      f'{len(sub_query_analyses) or 1} sub-queries and metadata of all {len(scope_ids)} images; '
+                      f'the most crowded frame shows {crowded}. People seen only rarely may be missed.')
         if reviewed_max is not None:
             maximum, winners = reviewed_max
             accepted = True
@@ -1977,8 +2576,8 @@ class ReasoningQA:
         if related_only:
             cited = [o.image_id for o in observations if o.context_match == 'yes']
         observation_by_id = {o.image_id: o for o in observations}
-        if reason == 'missing_context' and history and plan and plan.context_source == 'previous_evidence':
-            cited = [x for x in history[-1]['image_ids'] if self.service.search_engine.has_id(x)]
+        if reason == 'missing_context' and context_ids and plan and plan.context_source == 'previous_evidence':
+            cited = [x for x in context_ids if self.service.search_engine.has_id(x)]
             related_only = True
         items = []
         verified_observation_ids = {image_id for check in verification_records
@@ -2016,7 +2615,21 @@ class ReasoningQA:
                 unverified_proposals=proposals,
                 regions=(observation_by_id[image_id].regions if distinct_observation and image_id in observation_by_id
                          else output_regions.get(image_id, []))))
-        checked_ids = [o.image_id for o in observations]
+        checked_ids = list(roster[2]) if roster is not None else [o.image_id for o in observations]
+        if sub_query_analyses and roster is None and observations:
+            for item in sub_query_analyses:
+                q_text = item.get('query', '')
+                related_ids = [img_id for img_id in checked_ids if q_text in image_subqueries.get(img_id, [])]
+                if related_ids:
+                    item['selected_ids'] = related_ids[:4]
+                matched_obs = [observation_by_id[img_id] for img_id in item.get('selected_ids', [])
+                               if img_id in observation_by_id and observation_by_id[img_id].context_match == 'yes']
+                item['matched_ids'] = [o.image_id for o in matched_obs]
+                if matched_obs:
+                    item['summary'] = '; '.join(f'{o.image_id}: {o.observation}' for o in matched_obs[:3])
+                elif not item.get('summary'):
+                    item['summary'] = ('Chưa có ảnh đọc khớp rõ trong nhánh này.' if vi
+                                       else 'No clearly matching frame read in this branch.')
         coverage = None
         if scope_ids:
             # On-demand detection coverage: images the detector ran on, and those with the subject.
@@ -2087,6 +2700,8 @@ class ReasoningQA:
         response = QAResponse(request_id=rid, conversation_id=cid,
             question_type=plan.question_type if plan else None,
             operation=plan.operation if plan else None,
+            plan_summary=self._progress(owner, cid, rid).get('plan'),
+            sub_query_analyses=sub_query_analyses,
             status='answered' if accepted else ('ambiguous' if reason in {'missing_context', 'conflicting_evidence'} else 'insufficient_evidence'),
             answer=answer, short_answer=short_answer, message=None if accepted else message,
             people_roster=roster[4] if roster is not None else [],
@@ -2101,9 +2716,9 @@ class ReasoningQA:
                 exhaustive=exact_people is not None or reviewed_max is not None or bool(accepted and plan and (plan.operation == 'count_max' or corpus_aggregate)),
                 coverage=coverage, temporal_order_verified=bool(self.catalog.records),
                 stopped_early=stopped_early),
-            searched_count=len(searched), examined_count=len(observations), rounds=rounds, api_calls=calls,
+            searched_count=len(searched), examined_count=len(checked_ids), rounds=rounds, api_calls=calls,
             took_ms=int((time.perf_counter()-start)*1000), cache_hit=False, versions=versions)
-        trace = {'plan': plan.model_dump() if plan else None,
+        trace = {'plan': plan.model_dump() if plan else None, 'original_plan': original_plan,
                  'retrieved_image_ids': retrieved,
                  'region_candidates': region_candidates,
                  'observations': [item.model_dump() for item in observations],
@@ -2117,7 +2732,8 @@ class ReasoningQA:
                                     self.service.settings.images_dir, checked_ids or cited)
         if accepted and self._current(owner, cid, rid):
             turns = history + [dict(question=plan.question, answer=response.answer, image_ids=cited,
-                                    scope=req.scope.model_dump() if req.scope else None)]
+                                    scope=request_data['scope'], request_signature=request_signature,
+                                    plan=original_plan, context_image_ids=context_ids)]
             self.conversations[owner, cid] = (time.monotonic()+1800, turns[-3:])
             self.conversations.move_to_end((owner,cid))
         self.stage(owner, cid, 'done', rid)

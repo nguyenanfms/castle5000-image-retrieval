@@ -235,8 +235,10 @@
     baseRows = [];
     lastVerifyPlan = null;
     historyDialog.close();
-    $("history-list").replaceChildren();
-    ++historyLoad;
+    $("history-kis-list").replaceChildren();
+    $("history-qa-list").replaceChildren();
+    historyState.kis.token++;
+    historyState.qa.token++;
     qaConversationId = crypto.randomUUID();
     abortLightboxQa();
     abortRetrievalQa();
@@ -988,14 +990,35 @@
   }
 
   const historyDialog = $("history-dialog");
-  let historyLoad = 0, historyCursor = null;
+  let activeHistoryPage = "kis";
+  const historyState = {
+    kis: { cursor: null, token: 0 },
+    qa: { cursor: null, token: 0 },
+  };
+  function historyTotals(counts) {
+    const el = $("history-totals");
+    const kisBtn = document.querySelector('#history-page-nav [data-history-page="kis"]');
+    const qaBtn = document.querySelector('#history-page-nav [data-history-page="qa"]');
+    if (!counts) {
+      if (el) el.textContent = "";
+      return;
+    }
+    if (el) el.textContent = `Tổng cộng: ${counts.total || 0} lượt · KIS: ${counts.kis || 0} lượt · QA: ${counts.qa || 0} lượt`;
+    if (kisBtn) kisBtn.textContent = `Trang KIS · Tìm ảnh (${counts.kis || 0})`;
+    if (qaBtn) qaBtn.textContent = `Trang QA · Hỏi đáp (${counts.qa || 0})`;
+    const kisSum = $("history-kis-summary");
+    const qaSum = $("history-qa-summary");
+    if (kisSum) kisSum.textContent = `Trang KIS: ${counts.kis || 0} lượt tìm kiếm ảnh`;
+    if (qaSum) qaSum.textContent = `Trang QA: ${counts.qa || 0} lượt hỏi đáp`;
+  }
   function historySummary(summary) {
     const el = $("history-metrics");
+    if (!el) return;
     const pct = value => (100 * value).toFixed(1) + "%";
     el.textContent = summary?.count ? [
-      summary.count + " lượt đã chấm", "MRR " + summary.mrr.toFixed(3),
+      summary.count + " lượt KIS đã chấm", "MRR " + summary.mrr.toFixed(3),
       ...[1,5,10].map(k => "Hit@" + k + " " + pct(summary["hit" + k]))
-    ].join(" · ") : "Nhập ID ảnh đúng cho từng lượt để tính MRR và Hit@K.";
+    ].join(" · ") : "Nhập ID ảnh đúng cho từng lượt KIS để tính MRR và Hit@K.";
   }
   function relevanceEditor(event) {
     const form = document.createElement("form"), label = document.createElement("label");
@@ -1022,41 +1045,223 @@
     };
     return form;
   }
-  async function loadHistory(append) {
-    const token = ++historyLoad;
-    const list = $("history-list"), more = $("more-history"), status = $("history-status");
+  async function loadHistoryPage(kind, append = false) {
+    const st = historyState[kind];
+    const token = ++st.token;
+    const list = $(`history-${kind}-list`);
+    const more = $(`more-history-${kind}`);
+    const status = $(`history-${kind}-status`);
     more.hidden = true;
-    if (!append) list.replaceChildren();
+    if (!append) {
+      st.cursor = null;
+      list.replaceChildren();
+    }
     status.textContent = "Đang tải…";
     try {
-      const page = await api("/api/search-history" + (append ? "?before=" + historyCursor : ""));
-      if (token !== historyLoad) return;
-      historySummary(page.summary);
+      const qs = new URLSearchParams({ kind });
+      if (append && st.cursor) qs.set("before", String(st.cursor));
+      const page = await api("/api/search-history?" + qs.toString());
+      if (token !== st.token) return;
+      historyTotals(page.counts);
+      if (kind === "kis") historySummary(page.summary);
       for (const event of page.events) {
+        const isQa = kind === "qa";
         const details = document.createElement("details"), summary = document.createElement("summary");
         const ids = event.ranking?.map(row => row.image_id) || event.evidence_ids || [];
-        summary.textContent = new Date(event.timestamp).toLocaleString("vi-VN") + " · " +
-          (event.original_query || event.query || "Tìm ảnh") + " · " + ids.length + " ảnh";
+        const kindTag = document.createElement("span");
+        kindTag.className = `history-kind ${isQa ? "is-qa" : "is-kis"}`;
+        kindTag.textContent = isQa ? "QA" : "KIS";
+        const metaPieces = [
+          new Date(event.timestamp).toLocaleString("vi-VN"),
+          event.original_query || event.query || (isQa ? "Hỏi đáp" : "Tìm ảnh"),
+          isQa ? `${event.examined_count ?? ids.length} ảnh đọc` : `${ids.length} ảnh`,
+        ];
+        if (isQa && event.sub_query_count) metaPieces.push(`${event.sub_query_count} sub-queries`);
+        if (event.took_ms) metaPieces.push(`${(event.took_ms / 1000).toFixed(1)}s`);
+        summary.append(kindTag, " ", metaPieces.join(" · "));
         details.append(summary);
-        if (event.answer) {
+        if (isQa && (event.short_answer || event.answer)) {
+          const ans = document.createElement("p");
+          ans.className = "history-qa-answer";
+          ans.textContent = event.short_answer ? `Đáp án ngắn: ${event.short_answer} — ${event.answer || ""}` : event.answer;
+          details.append(ans);
+        } else if (event.answer) {
           const answer = document.createElement("p"); answer.textContent = event.answer; details.append(answer);
+        }
+        if (isQa && event.evidence_ids?.length) {
+          const evLine = document.createElement("p");
+          evLine.className = "history-qa-evidence";
+          evLine.textContent = "Bằng chứng: " + event.evidence_ids.join(", ");
+          details.append(evLine);
         }
         const order = document.createElement("ol");
         for (const id of ids) {
           const item = document.createElement("li"); item.textContent = id; order.append(item);
         }
-        if (Array.isArray(event.ranking)) details.append(relevanceEditor(event));
+        if (!isQa && Array.isArray(event.ranking)) details.append(relevanceEditor(event));
         const ranked = document.createElement("details"), caption = document.createElement("summary");
-        caption.textContent = "Xem danh sách ảnh"; ranked.append(caption, order);
+        caption.textContent = isQa ? "Xem danh sách ảnh ứng viên" : "Xem danh sách ảnh"; ranked.append(caption, order);
         details.append(ranked); list.append(details);
       }
-      historyCursor = page.next; more.hidden = !page.next;
-      status.textContent = list.children.length ? "Độ đo dùng thứ tự truy xuất trước bước lọc LLM. Mỗi lượt có đáp án được tính một lần." : "Chưa có lượt tìm kiếm cho tài khoản này.";
-    } catch (err) { if (token === historyLoad) status.textContent = err.message; }
+      st.cursor = page.next; more.hidden = !page.next;
+      status.textContent = list.children.length
+        ? (kind === "qa" ? "Danh sách các lượt Hỏi đáp (QA)." : "Độ đo KIS dùng thứ tự truy xuất trước bước lọc LLM. Mỗi lượt có đáp án được tính một lần.")
+        : (kind === "qa" ? "Chưa có lượt Hỏi đáp (QA) cho tài khoản này." : "Chưa có lượt Tìm ảnh (KIS) cho tài khoản này.");
+    } catch (err) { if (token === st.token) status.textContent = err.message; }
   }
-  $("open-history").onclick = () => { historyDialog.showModal(); loadHistory(false); };
+  function switchHistoryPage(kind) {
+    activeHistoryPage = kind === "qa" ? "qa" : "kis";
+    $("history-page-kis").hidden = activeHistoryPage !== "kis";
+    $("history-page-qa").hidden = activeHistoryPage !== "qa";
+    document.querySelectorAll("#history-page-nav .history-page-btn").forEach(btn => {
+      const active = btn.dataset.historyPage === activeHistoryPage;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    loadHistoryPage(activeHistoryPage, false);
+  }
+  document.querySelectorAll("#history-page-nav .history-page-btn").forEach(btn => {
+    btn.onclick = () => switchHistoryPage(btn.dataset.historyPage);
+  });
+  $("open-history").onclick = () => {
+    historyDialog.showModal();
+    const initial = tabRetrievalQaBtn?.classList.contains("active") ? "qa" : "kis";
+    switchHistoryPage(initial);
+  };
   $("close-history").onclick = () => historyDialog.close();
-  $("more-history").onclick = () => loadHistory(true);
+  $("more-history-kis").onclick = () => loadHistoryPage("kis", true);
+  $("more-history-qa").onclick = () => loadHistoryPage("qa", true);
+
+  const llmDialog = $("llm-config-dialog");
+  const LLM_DEFAULTS = {
+    gemini: { url: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-3.5-flash-lite" },
+    ollama: { url: "http://127.0.0.1:11434/v1", model: "qwen2.5vl:7b" },
+    openai_compatible: { url: "", model: "" },
+  };
+  function setLlmStatus(target, text, state = "") {
+    const el = $(`llm-${target}-status`);
+    if (!el) return;
+    el.textContent = text;
+    el.className = `llm-status${state ? " is-" + state : ""}`;
+  }
+  let llmKeyCounts = {};
+  let localModels = null; // {ollama, base_url, models:[{model, base_url, vision}]} from /api/llm-config/local-models
+  function updateKeyNote(target) {
+    const note = $(`llm-${target}-key-note`);
+    if ($(`llm-${target}-provider`).value !== "ollama") {
+      const n = llmKeyCounts[target] || 0;
+      note.textContent = n ? `Dùng ${n} API key trong .env.` : "Chưa có API key trong .env.";
+    } else if (!localModels) {
+      note.textContent = "Đang tìm model Ollama trên máy…";
+    } else if (!localModels.ollama) {
+      note.textContent = `Không thấy Ollama đang chạy (${localModels.base_url}). Cài tại ollama.com/download, `
+        + "chạy \"ollama pull qwen2.5vl:7b\" rồi mở lại hộp thoại này.";
+    } else if (!localModels.models.length) {
+      note.textContent = "Ollama đang chạy nhưng chưa có model nào (ollama pull …).";
+    } else {
+      note.textContent = `Tìm thấy ${localModels.models.length} model trên máy: `
+        + localModels.models.map((m) => m.model + (m.vision ? " (đọc ảnh)" : "")).join(", ");
+    }
+  }
+  function useLocalModel(target) {
+    const found = localModels?.models || [];
+    if (!found.length || $(`llm-${target}-provider`).value !== "ollama") return;
+    const model = $(`llm-${target}-model`);
+    if (!found.some((m) => m.model === model.value.trim())) model.value = found[0].model;
+    $(`llm-${target}-url`).value = found[0].base_url;
+  }
+  async function detectLocalModels() {
+    try {
+      localModels = await api("/api/llm-config/local-models");
+    } catch {
+      localModels = { ollama: false, base_url: LLM_DEFAULTS.ollama.url, models: [] };
+    }
+    const list = $("llm-model-presets");
+    for (const m of localModels.models) {
+      if (![...list.options].some((o) => o.value === m.model)) list.append(new Option(m.vision ? "Ollama · đọc ảnh" : "Ollama", m.model));
+    }
+    for (const t of ["kis", "qa"]) updateKeyNote(t);
+  }
+  function fillLlmForm(cfg) {
+    for (const target of ["kis", "qa"]) {
+      const c = cfg?.[target];
+      if (!c) continue;
+      $(`llm-${target}-provider`).value = c.provider || "gemini";
+      $(`llm-${target}-model`).value = c.model || "";
+      $(`llm-${target}-url`).value = c.base_url || "";
+      llmKeyCounts[target] = c.key_count || 0;
+      updateKeyNote(target);
+      setLlmStatus(target, c.ready ? `Sẵn sàng (${c.provider} · ${c.model})` : "Chưa sẵn sàng cấu hình.", c.ready ? "ok" : "warn");
+    }
+  }
+  function readLlmTarget(target) {
+    return {
+      provider: $(`llm-${target}-provider`).value,
+      model: $(`llm-${target}-model`).value.trim(),
+      base_url: $(`llm-${target}-url`).value.trim(),
+    };
+  }
+  async function loadLlmConfig() {
+    try {
+      const cfg = await api("/api/llm-config");
+      fillLlmForm(cfg);
+    } catch (err) {
+      setLlmStatus("kis", err.message, "err");
+      setLlmStatus("qa", err.message, "err");
+    }
+  }
+  async function testLlmTarget(target) {
+    const targets = target === "both" ? ["kis", "qa"] : [target];
+    const payload = { target };
+    for (const t of targets) {
+      payload[t] = readLlmTarget(t);
+      setLlmStatus(t, "Đang kiểm tra kết nối & khởi tạo…", "busy");
+    }
+    try {
+      const res = await api("/api/llm-config/test", { method: "POST", body: JSON.stringify(payload) });
+      for (const t of targets) {
+        const r = res[t];
+        if (!r) continue;
+        setLlmStatus(t, `${r.ok ? "✓" : "✗"} ${r.detail} (${r.latency_ms} ms)`, r.ok ? "ok" : "err");
+      }
+    } catch (err) {
+      for (const t of targets) setLlmStatus(t, err.message, "err");
+    }
+  }
+  async function saveLlmConfig(target) {
+    const targets = target === "both" ? ["kis", "qa"] : [target];
+    const payload = {};
+    for (const t of targets) {
+      payload[t] = readLlmTarget(t);
+      setLlmStatus(t, "Đang lưu & khởi tạo lại…", "busy");
+    }
+    try {
+      const updated = await api("/api/llm-config", { method: "PUT", body: JSON.stringify(payload) });
+      fillLlmForm(updated);
+      for (const t of targets) {
+        const c = updated[t];
+        setLlmStatus(t, `✓ Đã áp dụng (${c.provider} · ${c.model})`, c.ready ? "ok" : "warn");
+      }
+    } catch (err) {
+      for (const t of targets) setLlmStatus(t, err.message, "err");
+    }
+  }
+  for (const target of ["kis", "qa"]) {
+    $(`llm-${target}-provider`).onchange = () => {
+      const p = $(`llm-${target}-provider`).value;
+      const def = LLM_DEFAULTS[p] || {};
+      if (def.url) $(`llm-${target}-url`).value = def.url;
+      $(`llm-${target}-model`).value = def.model || ""; // a model name does not carry over between providers
+      useLocalModel(target);
+      updateKeyNote(target);
+    };
+    $(`llm-${target}-test`).onclick = () => testLlmTarget(target);
+    $(`llm-${target}-save`).onclick = () => saveLlmConfig(target);
+  }
+  $("llm-test-both").onclick = () => testLlmTarget("both");
+  $("llm-save-all").onclick = () => saveLlmConfig("both");
+  $("open-llm-config").onclick = () => { llmDialog.showModal(); localModels = null; loadLlmConfig(); detectLocalModels(); };
+  $("close-llm-config").onclick = () => llmDialog.close();
 
   const verifyLimit = $("verify-limit");
   const verifyCache = new Map();
@@ -1205,6 +1410,7 @@
     }
     if (list.childElementCount) {
       const checks = document.createElement("details"), summary = document.createElement("summary");
+      checks.open = true;  // the checks are what this tab is for
       const met = verdict.requirements.filter(check => check.status === "met").length;
       summary.textContent = `Điều kiện đạt · ${met}/${list.childElementCount}`;
       checks.append(summary, list); panel.append(checks);
@@ -1252,6 +1458,29 @@
       section.hidden = true;
     }
   }
+
+  // The lightbox checks as tabs: one panel at a time; a tab shows only when its panel has content.
+  const inspectorTabs = [...document.querySelectorAll("#inspector-tabs [role=tab]")];
+  function syncInspectorTabs(choose = null) {
+    if (!searchV2 || !inspectorTabs.length) return;
+    let active = choose || inspectorTabs.find((t) => t.getAttribute("aria-selected") === "true")?.dataset.panel;
+    const available = inspectorTabs.filter((t) => !$(t.dataset.panel).hidden);
+    if (!available.some((t) => t.dataset.panel === active)) active = available[0]?.dataset.panel;
+    for (const tab of inspectorTabs) {
+      const panel = $(tab.dataset.panel), on = tab.dataset.panel === active;
+      tab.hidden = panel.hidden;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      panel.classList.add("is-tabbed");
+      panel.classList.toggle("is-inactive", !on);
+      if (on && !panel.open) panel.open = true;
+    }
+    $("inspector-tabs").hidden = !available.length;
+  }
+  inspectorTabs.forEach((tab) => tab.addEventListener("click", () => syncInspectorTabs(tab.dataset.panel)));
+  // Panels fill in asynchronously (neighbours, verification): re-sync when one appears or goes.
+  const tabObserver = new MutationObserver(() => syncInspectorTabs());
+  inspectorTabs.forEach((tab) => tabObserver.observe($(tab.dataset.panel), { attributes: true, attributeFilter: ["hidden"] }));
 
   function stepNeighbor(direction) {
     const index = neighborIds.indexOf(currentImageId);
@@ -1329,6 +1558,7 @@
       if (regionPanel?.dataset) regionPanel.dataset.secondary = String(Boolean(result?.verify));
       const regionHeading = regionPanel?.querySelector?.(".evidence-header h2");
       if (regionHeading) regionHeading.textContent = result?.verify ? "Vùng ảnh gợi ý" : "Điều kiện trên ảnh";
+      syncInspectorTabs();
     } else {
       renderMatchedRegions(result?.matches || []);
       lightboxImg.onload = () => {
@@ -2103,7 +2333,9 @@
       crop.className = "qa-object-crop";
       crop.setAttribute("aria-label", `Mở ${item.label} trong ${item.imageId}`);
       crop.appendChild(regionSvg(item.imageId, item.box, { pad: 0, label: `${item.label} trong ${item.imageId}` }));
-      crop.addEventListener("click", (event) => { event.stopPropagation(); openLightbox(item.imageId, null, item.ev); });
+      // Only this object's box: the frame's other people would hide which one the tile is about.
+      const own = { ...item.ev, regions: [{ label: item.label, box: item.box }] };
+      crop.addEventListener("click", (event) => { event.stopPropagation(); openLightbox(item.imageId, null, own); });
       const caption = document.createElement("span");
       caption.className = "qa-object-caption";
       const name = document.createElement("b");
@@ -2242,7 +2474,7 @@
     botLine.className = "qa-turn-line bot-line waiting";
     const botSpeaker = document.createElement("span");
     botSpeaker.className = "qa-speaker bot";
-    botSpeaker.textContent = "Castle QA";
+    botSpeaker.textContent = "Random Retrieval";
     const botText = document.createElement("span");
     botText.textContent = waitingText;
     botLine.appendChild(botSpeaker);
@@ -2287,6 +2519,19 @@
     caveat.className = "qa-caveat";
     caveat.hidden = true;
 
+    const subqueriesPanel = document.createElement("details");
+    subqueriesPanel.className = "qa-subqueries-panel";
+    subqueriesPanel.hidden = true;
+    subqueriesPanel.open = true;
+    const subqueriesTitle = document.createElement("summary");
+    subqueriesTitle.textContent = "Phân tích truy vấn con";
+    const subqueriesList = document.createElement("div");
+    subqueriesList.className = "qa-subqueries-list";
+    subqueriesPanel.append(subqueriesTitle, subqueriesList);
+    subqueriesPanel.addEventListener("toggle", () => {
+      if (!subqueriesPanel.hidden) turn.subqueriesUserClosed = !subqueriesPanel.open;
+    });
+
     const progressDetails = document.createElement("details");
     progressDetails.className = "qa-processing";
     progressDetails.hidden = true;
@@ -2295,7 +2540,7 @@
     const progressList = document.createElement("div");
     progressList.className = "qa-processing-body";
     progressDetails.append(progressTitle, progressList);
-    reply.append(botLine, badgeRow, live, caveat, progressDetails, altContainer, footer);
+    reply.append(botLine, badgeRow, live, caveat, subqueriesPanel, progressDetails, altContainer, footer);
     turnEl.appendChild(reply);
 
     if (qaChatHistory) {
@@ -2303,9 +2548,9 @@
       scrollChatToBottom();
     }
 
-    const turn = { turnEl, botLine, botText, altContainer, footer, progressDetails, progressList, question,
-      badgeRow, caveat, live, steps, clock, liveCount, stop, started: performance.now(), stages: [],
-      currentStage: null, retrievalData: {} };
+    const turn = { turnEl, botLine, botText, altContainer, footer, subqueriesPanel, subqueriesTitle, subqueriesList,
+      progressDetails, progressList, question, badgeRow, caveat, live, steps, clock, liveCount, stop,
+      started: performance.now(), stages: [], currentStage: null, retrievalData: {}, subqueriesUserClosed: false };
     turn.clockTimer = setInterval(() => { clock.textContent = formatElapsed(performance.now() - turn.started); }, 1000);
     renderQaSteps(turn);
     stop.addEventListener("click", (event) => {
@@ -2365,6 +2610,77 @@
     count_visible: "đếm đối tượng nhìn thấy", count_max: "tìm số lượng lớn nhất", describe: "mô tả", find: "tìm đối tượng",
     compare: "so sánh", count_events: "đếm sự kiện", temporal_relation: "xét thứ tự thời gian" };
 
+  function renderSubQueryAnalyses(turn, analyses, regionsByImage = new Map()) {
+    if (!turn?.subqueriesPanel) return;
+    if (!Array.isArray(analyses) || !analyses.length) {
+      turn.subqueriesPanel.hidden = true;
+      turn.subqueriesList.replaceChildren();
+      return;
+    }
+    turn.subqueriesPanel.hidden = false;
+    if (!turn.subqueriesUserClosed) turn.subqueriesPanel.open = true;
+    turn.subqueriesTitle.textContent = `Phân tích truy vấn con · ${analyses.length} nhánh tìm bằng chứng`;
+    turn.subqueriesList.replaceChildren();
+    for (const item of analyses) {
+      const card = document.createElement("article");
+      card.className = "qa-subquery-card";
+      const head = document.createElement("div");
+      head.className = "qa-subquery-head";
+      const title = document.createElement("strong");
+      title.textContent = `#${item.index || ""} · ${item.label || item.query || "Nhánh"}`;
+      const meta = document.createElement("span");
+      meta.className = "qa-subquery-meta";
+      const selected = item.selected_ids || [];
+      const matched = new Set(item.matched_ids || []);
+      const parts = [`${selected.length} ảnh chọn`];
+      if (item.new_people?.length) parts.push(`+${item.new_people.length} người`);
+      else if (matched.size) parts.push(`${matched.size} khớp`);
+      meta.textContent = parts.join(" · ");
+      head.append(title, meta);
+      card.appendChild(head);
+
+      if (item.rationale) {
+        const rationaleLine = document.createElement("p");
+        rationaleLine.className = "qa-subquery-rationale";
+        rationaleLine.textContent = `Mục tiêu: ${item.rationale}`;
+        card.appendChild(rationaleLine);
+      }
+
+      if (item.query && item.query !== item.label) {
+        const queryLine = document.createElement("p");
+        queryLine.className = "qa-subquery-query";
+        queryLine.textContent = `Truy vấn: ${item.query}`;
+        card.appendChild(queryLine);
+      }
+
+      if (selected.length) {
+        const strip = document.createElement("div");
+        strip.className = "qa-subquery-frames";
+        for (const imageId of selected) {
+          const btn = createEvidenceActionBtn({ image_id: imageId, regions: regionsByImage.get(imageId) || [] }, "");
+          btn.className = `qa-subquery-thumb${matched.has(imageId) ? " is-matched" : ""}`;
+          btn.title = `Xem ảnh ${imageId}`;
+          const img = document.createElement("img");
+          img.src = "/thumbs/" + encodeURIComponent(imageId);
+          img.alt = imageId;
+          img.loading = "lazy";
+          img.addEventListener("error", () => { img.src = "/images/" + encodeURIComponent(imageId); }, { once: true });
+          const idLabel = document.createElement("span");
+          idLabel.textContent = imageId.replace(/\.jpg$/i, "");
+          btn.append(img, idLabel);
+          strip.appendChild(btn);
+        }
+        card.appendChild(strip);
+      }
+
+      const summary = document.createElement("p");
+      summary.className = "qa-subquery-summary";
+      summary.textContent = item.summary || "Đang đối chiếu ảnh...";
+      card.appendChild(summary);
+      turn.subqueriesList.appendChild(card);
+    }
+  }
+
   function renderQaProcessing(turn, progress) {
     turn.stages = [...new Set(progress.stages || [])];
     turn.currentStage = progress.stage && progress.stage !== "idle" ? progress.stage : turn.currentStage;
@@ -2372,6 +2688,7 @@
     const read = (progress.examined_ids || []).length;
     const found = (progress.image_ids || []).length;
     if (found || read) turn.liveCount.textContent = `Đã đọc ${read}/${found} ảnh`;
+    if (progress.sub_query_analyses?.length) renderSubQueryAnalyses(turn, progress.sub_query_analyses);
     if (!progress.plan && !progress.observations?.length) return;
     turn.progressDetails.hidden = false;
     const observationsOpen = Boolean(turn.progressList.querySelector(".qa-observation-details")?.open);
@@ -2390,6 +2707,7 @@
       }
       block.appendChild(chips);
       for (const [term, value] of [["Hiểu là", plan.question], ["Điều kiện", plan.known_conditions?.join("; ")],
+                                   ["Truy vấn con", plan.sub_queries?.join(" · ")],
                                    ["Truy vấn", plan.queries?.join("; ")], ["Cần làm rõ", plan.clarification]]) {
         if (!value) continue;
         const line = document.createElement("p");
@@ -2585,6 +2903,21 @@
     }
     turn.botText.textContent = displayText;
     turn.displayText = displayText;
+    const regionsByImage = new Map();
+    for (const ev of (resp.evidence || [])) {
+      if (ev.regions?.length) regionsByImage.set(ev.image_id, ev.regions);
+    }
+    for (const person of (resp.people_roster || [])) {
+      if (person.box && person.image_id) {
+        const list = regionsByImage.get(person.image_id) || [];
+        list.push({ label: person.label, box: person.box });
+        regionsByImage.set(person.image_id, list);
+      }
+    }
+    if (turn.progressDetails.hidden && resp.plan_summary) {
+      renderQaProcessing(turn, { plan: resp.plan_summary, stages: turn.stages, stage: "done" });
+    }
+    renderSubQueryAnalyses(turn, resp.sub_query_analyses, regionsByImage);
     renderAnswerMeta(turn, resp, estimate);
     turn.footer.hidden = false;
     const copy = document.createElement("button");

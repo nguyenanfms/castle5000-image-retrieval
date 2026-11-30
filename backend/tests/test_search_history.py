@@ -117,3 +117,17 @@ def test_relevance_updates_metrics_without_counting_an_attempt_twice(tmp_path):
     assert page["summary"]["count"] == 2 and page["summary"]["mrr"] == .5
     assert page["events"][1]["expected_ids"] == ["08_1.jpg"]
     assert save_relevance(path, "alice", 2, [])["summary"]["mrr"] == 1
+
+
+def test_history_page_separates_kis_and_qa_with_counts(tmp_path):
+    path = tmp_path / "history.sqlite3"
+    append_event(path, "t1", "/api/search", {"owner": "u1", "query": "open fridge", "ranking": [{"rank": 1, "image_id": "08_1.jpg"}]})
+    append_event(path, "t2", "/api/qa", {"owner": "u1", "query": "how many people", "answer": "5 người", "evidence_ids": ["08_1.jpg"]})
+    append_event(path, "t3", "/api/search", {"owner": "u1", "query": "blue shirt", "ranking": []})
+    all_page = history_page(path, "u1", None)
+    assert all_page["counts"] == {"total": 3, "kis": 2, "qa": 1}
+    assert len(all_page["events"]) == 3
+    kis_page = history_page(path, "u1", None, kind="kis")
+    assert len(kis_page["events"]) == 2 and all(e["endpoint"] == "/api/search" for e in kis_page["events"])
+    qa_page = history_page(path, "u1", None, kind="qa")
+    assert len(qa_page["events"]) == 1 and qa_page["events"][0]["answer"] == "5 người"

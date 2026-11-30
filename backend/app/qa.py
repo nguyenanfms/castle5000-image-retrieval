@@ -312,7 +312,8 @@ class QAService:
             return None
         return [r for r in reg_idx.records if r.get("id") == image_id]
 
-    async def answer(self, req: QARequest, access_scope: str = "participant") -> QAResponse:
+    async def answer(self, req: QARequest, access_scope: str = "participant", *,
+                     plan_owner: str | None = None) -> QAResponse:
         t0 = time.perf_counter()
         timeout = float(self.settings.qa_auto_timeout_s if req.mode == "auto" else self.settings.qa_request_timeout_s)
         deadline = time.monotonic() + timeout
@@ -330,7 +331,8 @@ class QAService:
             if req.mode == "auto":
                 if not hasattr(self.client, "structured"):
                     raise QAError(409, "qa_provider_unsupported", "Chế độ tự động yêu cầu Gemini hỗ trợ đầu ra có cấu trúc")
-                resp = await self.reasoning.answer(req, access_scope, request_id, deadline, versions)
+                resp = await self.reasoning.answer(req, access_scope, request_id, deadline, versions,
+                                                   plan_owner=plan_owner)
             elif req.mode == "selected_image":
                 resp = await self._answer_selected_image(
                     req=req,
