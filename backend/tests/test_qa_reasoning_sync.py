@@ -1176,3 +1176,42 @@ def test_yes_no_questions_are_not_counted():
               'How many people are there?', 'Người phụ nữ mặc quần màu gì?', 'Is there a list? How many items?']
     assert all(yes_no_question(q) for q in yes_no)
     assert not any(yes_no_question(q) for q in counts)
+
+
+def test_one_scene_describe_answers_from_the_first_confirmed_frame_in_search_order(tmp_path, monkeypatch):
+    reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 4, 128)
+    seen = {}
+
+    async def search(query, k, detail=None):
+        return [{'id': x, 'score': 1.0 - i / 10} for i, x in enumerate(ids)], 0
+    service.search_engine.search = search
+
+    async def structured(prompt, images, deadline):
+        task = json.loads(prompt[prompt.index('{'):])
+        stage = task['stage']
+        if stage == 'planning':
+            return {'question': task['question'], 'question_type': 'scene_search', 'operation': 'describe',
+                    'answer_scope': 'scene', 'subject': 'woman', 'information_needed': 'trouser colour',
+                    'known_conditions': ['woman cooking at the stove'], 'queries': ['woman cooking at the stove']}
+        if stage == 'observing':
+            return {'observations': [
+                {'image_id': item.image_id, 'context_match': 'yes' if item.image_id in ('00.jpg', '02.jpg') else 'no',
+                 'observation': 'brown trousers' if item.image_id == '00.jpg' else 'black trousers',
+                 'checks': [{'condition_id': 1, 'status': 'met' if item.image_id in ('00.jpg', '02.jpg') else 'violated'}]}
+                for item in images]}
+        if stage == 'synthesizing':
+            seen['ids'] = [o['image_id'] for o in task['observations']]
+            return {'status': 'answered', 'answer': 'Quần màu nâu.', 'short_answer': 'nâu',
+                    'claims': [{'text': 'Quần màu nâu', 'evidence_ids': seen['ids']}]}
+        if stage == 'verifying':
+            return {'supported': True, 'conflicts': False}
+        if stage == 'choosing':
+            raise AssertionError('search_order needs no side-by-side choice when a frame is confirmed')
+        if stage == 'refining':
+            return {'queries': []}
+        raise AssertionError(stage)
+    service.client.structured = structured
+    req = QARequest(question='Trong ảnh có một người phụ nữ nấu ăn ở bếp. Người phụ nữ mặc quần màu gì?', answer_language='vi')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert seen['ids'] == ['00.jpg'] and response.short_answer == 'nâu'

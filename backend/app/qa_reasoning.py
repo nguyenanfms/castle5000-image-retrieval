@@ -2417,7 +2417,14 @@ class ReasoningQA:
                                       and not any(c.status == 'violated' for c in o.checks)
                                       and o.image_id in evidence]
                         if len(contenders) > 1:
-                            chosen_moment, _ = await choose_scene(contenders)
+                            # Same rule as a one-scene count (QA_SCENE_CHOICE): the first confirmed frame in
+                            # search order, the side-by-side choice when none is confirmed or with best_match.
+                            position = {image_id: i for i, image_id in enumerate(retrieved)}
+                            chosen_moment = min((o for o in contenders if o.context_match == 'yes'),
+                                                key=lambda o: position.get(o.image_id, len(position)), default=None) \
+                                if getattr(self.service.settings, 'qa_scene_choice', 'search_order') != 'best_match' else None
+                            if chosen_moment is None:
+                                chosen_moment, _ = await choose_scene(contenders)
                             if chosen_moment is not None:
                                 chosen_moment.context_match = 'yes'
                                 matching = [chosen_moment]
