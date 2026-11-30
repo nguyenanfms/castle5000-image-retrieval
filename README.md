@@ -11,16 +11,26 @@ Search 5,000 kitchen images by describing a scene, or ask a question about what 
 
 The team uses SigLIP 2 for image retrieval in both KIS and Q&A. The [search history](docs/SEARCH_HISTORY.md) records the query and ranked image IDs for evaluation after the competition.
 
-Each request takes one of three paths. A Q&A question about one described moment finds its evidence with the same image search as the search tab.
+The whole system on one page. Shared parts appear once: both tabs go through the same text understanding, image search, frame reading and DRES submission.
 
 ```mermaid
 flowchart LR
-    T["Search tab:<br/>description"] --> K["1 · Image search"]
-    Q["Q&A tab:<br/>question"] --> P["Gemini plans<br/>the question"]
-    P -->|"about one moment"| O["2 · One-moment Q&A"]
-    P -->|"distinct people,<br/>whole session"| S["3 · Session people count"]
-    O -->|"searches with"| K
+    U1["Search tab:<br/>description"] --> G1
+    U2["Q&A tab:<br/>question"] --> G1
+    G1["Gemini reads the text<br/>(cached)"] -->|"scene description"| S
+    G1 -->|"distinct people,<br/>whole session"| R
+    D[("Frames, indexes,<br/>metadata")] -.->|"read"| S
+    D -.->|"read"| R
+    S["Image search on the machine:<br/>SigLIP 2 + metadata + regions"] -->|"ranked frames"| K["KIS results"]
+    S -->|"frames in search order"| G2["Gemini looks at the frames<br/>(DINO boxes for counts)"]
+    G2 -->|"reorders the top (optional)"| K
+    G2 -->|"first confirmed frame"| A["Q&A answer + evidence"]
+    R["People roster:<br/>Gemini compares people,<br/>duplicates checked on the machine"] -->|"count"| A
+    K -->|"submit a frame"| X["DRES"]
+    A -->|"submit a short answer"| X
 ```
+
+A Q&A question about one moment uses image search exactly as the search tab does, then Gemini reads those frames as evidence; only the whole-session people count takes its own path. The sections below show each path in detail.
 
 ### 1 · Image search (KIS)
 
