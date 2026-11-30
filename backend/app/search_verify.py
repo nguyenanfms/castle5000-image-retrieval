@@ -154,10 +154,14 @@ VERIFY_SCHEMA = {
             "match": {"type": "STRING", "enum": list(MATCHES)},
             "reason": _STR,
             "requirements": {"type": "ARRAY", "items": {
-                "type": "OBJECT", "required": ["id", "status", "note"],
+                # Required: an optional, undescribed box was often left out, and a met check without a box is
+                # demoted to unclear (enforce_grounding), which turned full matches into "partial".
+                "type": "OBJECT", "required": ["id", "status", "note", "box_2d"],
                 "properties": {"id": {"type": "INTEGER"}, "status": {"type": "STRING", "enum": list(STATUSES)},
                                "note": _STR,
-                               "box_2d": {"type": "ARRAY", "items": {"type": "INTEGER"}}}}},
+                               "box_2d": {"type": "ARRAY", "minItems": 4, "maxItems": 4, "items": {"type": "INTEGER"},
+                                          "description": "[ymin, xmin, ymax, xmax] on a 0-1000 scale around the evidence "
+                                                         "for a met person, object or action; [0, 0, 0, 0] otherwise."}}}},
             "boxes": {"type": "ARRAY", "maxItems": 4, "items": {
                 "type": "OBJECT", "required": ["label", "box_2d"],
                 "properties": {"label": _STR, "box_2d": {"type": "ARRAY", "minItems": 4, "maxItems": 4,
