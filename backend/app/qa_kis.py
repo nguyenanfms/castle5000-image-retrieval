@@ -30,8 +30,7 @@ class KisFinder:
     def __init__(self, planner, engine, verifier, k=50, verify_images=4, verify=True):
         self.planner, self.engine, self.verifier = planner, engine, verifier
         self.k, self.verify_images = k, verify_images
-        # verify=False: QA reads the frames itself, so only the verifier's text-only metadata ranking is used
-        # (one quick call) instead of its image checks and close-ups.
+        # verify=False: QA reads the frames itself, in the search order (no image checks, no reorder).
         self.verify = verify
 
     async def find(self, description: str, language: str = "vi") -> KisResult:
@@ -45,17 +44,10 @@ class KisFinder:
         rows, *_ = await self.engine.search_demo(query, self.k, details, "clip_region", conditions)
         ids = [row["id"] for row in rows]
         confirmed, rejected, partial = set(), set(), set()
-        if self.verifier is not None and ids and not self.verify and hasattr(self.verifier, "metadata_order"):
-            try:
-                search_top = ids[:3]
-                ids, _ = await self.verifier.metadata_order(query, details, ids, max(self.verify_images * 2, 8))
-                # The frames the KIS tab shows first stay first: the text-only reorder pushed a search #1 whose
-                # description words differ from the query (13_324: "button-down" vs "sports shirt") to #9,
-                # past the 8 frames QA reads.
-                ids = list(dict.fromkeys(search_top + ids))
-            except Exception as exc:
-                log.warning("qa_kis_rank_failed error=%s", getattr(exc, "message", None) or type(exc).__name__)
-        elif self.verifier is not None and ids and self.verifier.ready():
+        # Without image checks QA reads frames in the search order, as the KIS tab lists them. A text-only
+        # metadata reorder used to run here and pushed the search #1 (13_324, described "button-down shirt" for a
+        # "sports shirt" query) to #9, past the frames QA reads.
+        if self.verify and self.verifier is not None and ids and self.verifier.ready():
             try:
                 checked = await self.verifier.verify(query, details, list(conditions), ids, language,
                                                      limit=self.verify_images)

@@ -657,6 +657,7 @@ def test_scene_count_compares_frames_when_the_true_one_is_left_unclear(tmp_path,
     skipped) while a loose frame passed. Frames that disagree are compared side by side and the chosen
     frame's count is the answer."""
     reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 4, 128)
+    service.settings.qa_scene_choice = 'best_match'
     service.search_engine.search = None
     calls = []
 
@@ -822,6 +823,7 @@ def test_empty_regions_cannot_produce_zero_people_in_conditioned_scene(tmp_path,
 
 def test_choose_scene_advances_to_second_batch_and_excludes_none_match_frames(tmp_path, monkeypatch):
     reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 6, 128)
+    service.settings.qa_scene_choice = 'best_match'
     service.search_engine.search = None
 
     async def search(query, k, detail=None):
@@ -1103,3 +1105,40 @@ def test_scene_description_is_what_the_kis_tab_would_be_given():
     # Nothing to split off: the whole question is searched as before.
     assert scene_description('Có bao nhiêu người tham gia buổi thu dữ liệu này?') is None
     assert scene_description('Một người đàn ông mở tủ lạnh.') is None
+
+
+def test_scene_count_follows_search_order_by_default(tmp_path, monkeypatch):
+    """search_order: the first frame read as the moment answers, as the KIS tab ranks it (13_324 case), with
+    no side-by-side choice; a later confirmed frame with another count is named as an alternative."""
+    reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 4, 128)
+    calls = []
+
+    async def search(query, k, detail=None):
+        return [{'id': x, 'score': 1.0 - i / 10} for i, x in enumerate(ids)], 0
+    service.search_engine.search = search
+
+    async def structured(prompt, images, deadline):
+        task = json.loads(prompt[prompt.index('{'):])
+        calls.append(task['stage'])
+        if task['stage'] == 'planning':
+            return {'question': task['question'], 'question_type': 'scene_search', 'operation': 'count_visible',
+                    'answer_scope': 'scene', 'subject': 'person', 'information_needed': 'count',
+                    'known_conditions': ['man holding a red cutting board'], 'queries': ['man holding a red board']}
+        if task['stage'] == 'observing':
+            n = {'00.jpg': 3, '01.jpg': 4}
+            return {'observations': [
+                {'image_id': item.image_id, 'context_match': 'yes' if item.image_id in n else 'no',
+                 'observation': 'kitchen', 'count_visibility': 'complete',
+                 'checks': [{'condition_id': 1, 'status': 'met' if item.image_id in n else 'violated'}],
+                 'regions': [{'label': f'P{k}', 'box': [.1 * k, .1, .1 * k + .05, .9]}
+                             for k in range(1, n.get(item.image_id, 0) + 1)]}
+                for item in images]}
+        if task['stage'] == 'verifying':
+            return {'supported': True, 'conflicts': False}
+        raise AssertionError(task['stage'])
+    service.client.structured = structured
+    req = QARequest(question='How many people are there when a man holds a red cutting board?', answer_language='en')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert 'choosing' not in calls
+    assert response.short_answer == '3 people' and '00.jpg' in response.answer and '01.jpg (4)' in response.answer

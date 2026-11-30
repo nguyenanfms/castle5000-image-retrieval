@@ -125,6 +125,10 @@ class Settings(BaseSettings):
     qa_confirm_candidates: int = 1
     qa_cache_size: int = 128
     qa_cache_ttl_s: float = 600.0
+    # Which frame answers a one-scene count when frames disagree: 'search_order' = the first frame the reader
+    # confirms, in image-search order (as the KIS tab ranks them); 'best_match' = Gemini compares the frames side
+    # by side and picks the one that fits the description best (better when the description is exact).
+    qa_scene_choice: str = 'search_order'
     qa_max_output_tokens: int = 256
     qa_question_max_len: int = 1200
     qa_image_max_side: int = 1024

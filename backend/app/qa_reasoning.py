@@ -2313,7 +2313,18 @@ class ReasoningQA:
                                       and not any(c.status == 'violated' for c in o.checks)
                                       and o.image_id in evidence]
                         if len({len(o.regions) for o in contenders}) > 1:
-                            chosen_scene, rejected_by_choice = await choose_scene(contenders)
+                            # Follow the search order, as the KIS tab does: the first frame the reader confirmed
+                            # as the moment answers. Choosing the frame that fits the description best passed over
+                            # the search's #1 when the description was loose (13_324: a "sports shirt" that is a
+                            # button-down). The side-by-side choice only runs when no frame was confirmed.
+                            position = {image_id: i for i, image_id in enumerate(retrieved)}
+                            follow_search = getattr(self.service.settings, 'qa_scene_choice', 'search_order') != 'best_match'
+                            chosen_scene = min((o for o in contenders if o.context_match == 'yes'),
+                                               key=lambda o: position.get(o.image_id, len(position)),
+                                               default=None) if follow_search else None
+                            rejected_by_choice = set()
+                            if chosen_scene is None:
+                                chosen_scene, rejected_by_choice = await choose_scene(contenders)
                             if rejected_by_choice:
                                 rejected_count_ids.update(rejected_by_choice)
                                 usable = [o for o in usable if o.image_id not in rejected_by_choice]
@@ -2332,9 +2343,12 @@ class ReasoningQA:
                         usable = [o for o in usable if o.regions]
                         usable = sorted(usable, key=lambda o: -len(o.regions))[:1]
                     elif chosen_scene is None and plan.answer_scope == 'scene' and len({len(o.regions) for o in usable}) > 1:
-                        # One described moment needs one number: take the frame that fits the description
-                        # best and name the other close frames, instead of asking which image to use.
-                        ordered = rank_scene_matches(usable, retrieved, scene_meta_scores(usable))
+                        # One described moment needs one number: take the first confirmed frame in search order
+                        # and name the other close frames, instead of asking which image to use.
+                        position = {image_id: i for i, image_id in enumerate(retrieved)}
+                        ordered = (sorted(usable, key=lambda o: position.get(o.image_id, len(position)))
+                                   if getattr(self.service.settings, 'qa_scene_choice', 'search_order') != 'best_match'
+                                   else rank_scene_matches(usable, retrieved, scene_meta_scores(usable)))
                         usable = ordered[:1]
                         scene_alternatives = [(o.image_id, len(o.regions)) for o in ordered[1:3]
                                               if len(o.regions) != len(ordered[0].regions)]
