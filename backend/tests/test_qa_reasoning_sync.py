@@ -1142,3 +1142,63 @@ def test_scene_count_follows_search_order_by_default(tmp_path, monkeypatch):
     response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
     assert 'choosing' not in calls
     assert response.short_answer == '3 people' and '00.jpg' in response.answer and '01.jpg (4)' in response.answer
+
+
+def test_retyped_query_shares_the_plan_cache_key():
+    from app.search_plan import plan_text
+    a = 'Một người đàn ông mặc áo thể thao màu xanh dương, đeo camera trên trán.'
+    assert plan_text(a) == plan_text('một người đàn ông  mặc áo thể thao màu xanh dương đeo camera trên trán')
+    assert plan_text(a) != plan_text(a.replace('xanh dương', 'đỏ'))
+
+
+def test_query_vector_blends_the_typed_words():
+    import asyncio
+    import numpy as np
+    from app.search import SearchEngine
+    engine = SearchEngine.__new__(SearchEngine)
+    vectors = {'english plan': np.array([[1.0, 0.0]], dtype='float32'), 'câu gốc': np.array([[0.0, 1.0]], dtype='float32')}
+
+    async def encode_text(text):
+        return vectors[text]
+    engine.encode_text = encode_text
+    blended = asyncio.run(engine.query_vector('english plan', 'câu gốc', 1.0))
+    assert np.allclose(blended, [[2 ** -0.5, 2 ** -0.5]])
+    assert np.allclose(asyncio.run(engine.query_vector('english plan', 'câu gốc', 0.0)), [[1.0, 0.0]])
+    assert np.allclose(asyncio.run(engine.query_vector('english plan', '', 0.5)), [[1.0, 0.0]])
+
+
+def test_answer_names_the_search_top_frame_when_the_reader_rejects_it(tmp_path, monkeypatch):
+    """13_324 case: the search's #1 is read as not matching a loose description; the answer comes from the first
+    confirmed frame and still names the #1 with its own count."""
+    reasoner, service, ids = make_reasoner(tmp_path, monkeypatch, 4, 128)
+
+    async def search(query, k, detail=None):
+        return [{'id': x, 'score': 1.0 - i / 10} for i, x in enumerate(ids)], 0
+    service.search_engine.search = search
+
+    async def structured(prompt, images, deadline):
+        task = json.loads(prompt[prompt.index('{'):])
+        if task['stage'] == 'planning':
+            return {'question': task['question'], 'question_type': 'scene_search', 'operation': 'count_visible',
+                    'answer_scope': 'scene', 'subject': 'person', 'information_needed': 'count',
+                    'known_conditions': ['man in a sports shirt holding a red board'], 'queries': ['man holding a red board']}
+        if task['stage'] == 'observing':
+            spec = {'00.jpg': ('no', 3), '01.jpg': ('yes', 4)}
+            return {'observations': [
+                {'image_id': item.image_id, 'context_match': spec.get(item.image_id, ('no', 0))[0],
+                 'observation': 'kitchen', 'count_visibility': 'complete',
+                 'checks': [{'condition_id': 1, 'status': 'met' if spec.get(item.image_id, ('no',))[0] == 'yes' else 'violated'}],
+                 'regions': [{'label': f'P{k}', 'box': [.1 * k, .1, .1 * k + .05, .9]}
+                             for k in range(1, spec.get(item.image_id, ('no', 0))[1] + 1)]}
+                for item in images]}
+        if task['stage'] == 'refining':
+            return {'queries': []}
+        if task['stage'] == 'verifying':
+            return {'supported': True, 'conflicts': False}
+        raise AssertionError(task['stage'])
+    service.client.structured = structured
+    req = QARequest(question='Có bao nhiêu người khi một người cầm thớt đỏ?', answer_language='vi')
+    versions = QAVersions(model='test', prompt='test', corpus='test', region=None)
+    response = run_inline(reasoner.answer(req, 'user', 'r1', time.monotonic()+30, versions))
+    assert response.short_answer.startswith('4') and '01.jpg' in response.answer
+    assert 'Ảnh tìm kiếm xếp đầu 00.jpg có 3 người' in response.answer

@@ -58,6 +58,9 @@ class SearchRequest(BaseModel):
     auto_split: bool = False
     mode: Literal["legacy", "clip", "clip_region"] = "legacy"
     k: int = Field(default=_settings.default_k, ge=1, le=max(500, _settings.max_k))
+    # The text the user typed before the planner translated it; blended into the search vector.
+    original_query: str = Field(default="", max_length=_settings.query_max_len)
+    original_weight: float | None = Field(default=None, ge=0, le=4)  # None = SEARCH_ORIGINAL_WEIGHT
 
     @model_validator(mode='after')
     def clean_queries(self):

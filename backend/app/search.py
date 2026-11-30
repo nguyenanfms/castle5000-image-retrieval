@@ -281,6 +281,16 @@ class SearchEngine:
         async with self._semaphore:
             return await asyncio.to_thread(self._encode_text_sync, query)
 
+    async def query_vector(self, query: str, original: str = "", weight: float = 0.0) -> np.ndarray:
+        """The English plan's text vector, blended with the user's own words (e.g. the Vietnamese they typed) when
+        weight > 0. SigLIP 2 reads many languages; the blend damps how much one LLM paraphrase ('sports' vs
+        'athletic' vs 'sportswear' shirt) moves the ranking."""
+        vec = await self.encode_text(query)
+        if original and weight > 0 and original.strip() != query.strip():
+            vec = vec + weight * await self.encode_text(original)
+            vec = (vec / np.linalg.norm(vec, axis=1, keepdims=True)).astype("float32")
+        return vec
+
     def _encode_image_crops_sync(self, crops):
         vectors = []
         # The app runs torch on one thread (see top of file); like Grounding DINO, crop encoding
@@ -386,8 +396,9 @@ class SearchEngine:
         index = self.region_index
         return await self._retrieve_shortlist(index, query, k, details, candidate_k, threshold, weight, context_weight)
 
-    async def _retrieve_shortlist(self, index, query, k, details, candidate_k, threshold, weight, context_weight=0.0):
-        vec = await self.encode_text(query)
+    async def _retrieve_shortlist(self, index, query, k, details, candidate_k, threshold, weight, context_weight=0.0,
+                                  vec=None):
+        vec = vec if vec is not None else await self.encode_text(query)
         if not details or not isinstance(index, RegionClipIndex):
             return self.rank_global(query, vec, k, details)
         baseline = self.rank_global(query, vec, max(k, candidate_k), details)
@@ -395,7 +406,9 @@ class SearchEngine:
                                          candidate_k, threshold, weight, context_weight)
         return ranked[:k]
 
-    async def search_demo(self, query, k, details, mode, conditions=()):
+    async def search_demo(self, query, k, details, mode, conditions=(), original='', original_weight=None):
+        blend = float(getattr(self.settings, 'search_original_weight', 0.0) if original_weight is None else original_weight)
+        original = original if blend > 0 else ''
         conditions = tuple(dict.fromkeys(conditions))
         index = self.region_index if isinstance(self.region_index, RegionClipIndex) else None
         candidate_k = min(self.settings.search_candidate_k, self.num_images)
@@ -406,7 +419,7 @@ class SearchEngine:
         use_detector = bool(conditions) and getattr(self.settings, 'search_detection_enabled', False)
         detector_version = 'grounding-dino-on-demand-v1' if use_detector else ('regions-only' if conditions else None)
         actual_mode = 'clip_region' if mode == 'clip_region' and (conditions or (details and index)) else 'clip'
-        key = ('demo', query, k, tuple(details), conditions, mode, version, detector_version,
+        key = ('demo', query, original, blend, k, tuple(details), conditions, mode, version, detector_version,
                candidate_k, threshold, weight)
         cached = self._cache_get(key)
         if cached is not None:
@@ -415,7 +428,7 @@ class SearchEngine:
         started = time.perf_counter()
         checked = None
         if actual_mode == 'clip_region' and conditions:
-            baseline = self.rank_global(query, await self.encode_text(query), self.num_images, details)
+            baseline = self.rank_global(query, await self.query_vector(query, original, blend), self.num_images, details)
             labels = {canonical_label(value) for c in conditions
                       if c.kind not in {'action', 'other'} for value in (c.subject, c.target) if value} if use_detector else set()
             labels.discard(None)
@@ -428,10 +441,11 @@ class SearchEngine:
             )
             checked = len(detections) if use_detector else examined
         elif actual_mode == 'clip_region':
-            ranked = await self._retrieve_shortlist(index, query, k, details, candidate_k, threshold, weight)
+            ranked = await self._retrieve_shortlist(index, query, k, details, candidate_k, threshold, weight,
+                                                    vec=await self.query_vector(query, original, blend))
             checked = candidate_k
         else:
-            ranked = self.rank_global(query, await self.encode_text(query), k, details)
+            ranked = self.rank_global(query, await self.query_vector(query, original, blend), k, details)
         results = []
         for rank, row in enumerate(ranked, 1):
             region_label = getattr(index, 'model_label', 'RegionCLIP-RN50')

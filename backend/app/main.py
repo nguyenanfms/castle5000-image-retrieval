@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from urllib.parse import unquote
 import json
 import httpx
 from pydantic import BaseModel, Field
@@ -343,6 +344,8 @@ async def search(req: SearchRequest, request: Request):
     if req.mode != 'legacy':
         results, took_ms, mode, version, checked = await engine.search_demo(
             req.query or '. '.join(details), req.k, details, req.mode, req.conditions,
+            original=(req.original_query or unquote(request.headers.get('x-search-original-query', ''))).strip(),
+            original_weight=req.original_weight,
         )
         notice = None
         if req.mode == 'clip_region' and mode == 'clip':

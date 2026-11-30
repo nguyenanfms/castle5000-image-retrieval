@@ -2377,6 +2377,16 @@ class ReasoningQA:
                             others = ', '.join(f'{i} ({n})' for i, n in scene_alternatives)
                             answer += (f' Ảnh khớp mô tả nhất được chọn; ảnh gần khớp khác cho số khác: {others}.' if vi
                                        else f' The best-matching frame was used; other close frames differ: {others}.')
+                        # The search's #1, when read but not used, is named with its own count: a loose description
+                        # makes the reader reject the right frame, and the search tab shows that frame first.
+                        top_id = retrieved[0] if retrieved and plan.answer_scope == 'scene' and not distinct_people else None
+                        top_obs = next((o for o in observations if o.image_id == top_id and o.regions), None)
+                        if (top_obs is not None and all(item.image_id != top_id for item in usable[:3])
+                                and all(i != top_id for i, _ in scene_alternatives)):
+                            n = len(top_obs.regions)
+                            answer += (f' Ảnh tìm kiếm xếp đầu {top_id} có {n} {"người" if canonical_label(plan.subject) == "person" else "đối tượng"}'
+                                       ' (khi đọc, Gemini cho là không khớp mô tả).' if vi else
+                                       f' The search\'s top frame {top_id} shows {n} (read as not matching the description).')
                         if len(summaries) > 3:
                             answer += (' Xem số đếm của các ảnh còn lại trong phần bằng chứng.' if vi
                                        else ' See the evidence for counts in the other images.')

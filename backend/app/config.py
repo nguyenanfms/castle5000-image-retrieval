@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     default_k: int = 50
     query_max_len: int = 1200
     rate_limit_per_min: int = 30
+    # Blend the user's own query text (e.g. Vietnamese) into the search vector with this weight; 0 = off.
+    # 0.5 kept accuracy and cut how far a small retyping moved the right frame by a third (16 Vietnamese queries).
+    search_original_weight: float = 0.5
     search_cache_size: int = 256
     search_candidate_k: int = Field(default=100, ge=1, le=500)
     search_region_threshold: float = Field(default=0.20, ge=-1.0, le=1.0)

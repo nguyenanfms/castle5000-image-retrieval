@@ -25,6 +25,12 @@ ORIENTED_GARMENT = re.compile(
 INSTRUCTIONS = SEARCH_INSTRUCTIONS
 
 
+def plan_text(query):
+    """The cache identity of a query: case, punctuation and spacing ignored, so a retyped sentence ('... camera.'
+    vs '... camera') reuses the plan already made instead of a fresh translation with other words."""
+    return " ".join(re.sub(r"[^\w\s]", " ", normalize("NFC", query).casefold()).split())
+
+
 class SearchPlanError(Exception):
     pass
 
@@ -117,7 +123,7 @@ class SearchPlanner:
         # request in explicit Vietnamese and automatic mode.
         if language == "vi" and VIETNAMESE_MARKS.intersection(normalize("NFC", query).casefold()):
             language = "auto"
-        key = (query, language, self.provider, self.model, PROMPT_VERSION)
+        key = (plan_text(query), language, self.provider, self.model, PROMPT_VERSION)
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]

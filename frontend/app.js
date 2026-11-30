@@ -387,12 +387,18 @@
         verdict.title = r.verify.reason || "";
         tile.dataset.verify = r.verify.match;
         tile.appendChild(verdict);
-        // Frames Gemini rejected are folded away so they do not crowd the grid.
-        if (r.verify.match === "no") tile.hidden = !showRejectedResults;
+        // Frames Gemini rejected are folded away so they do not crowd the grid, except the search's top 3:
+        // a loose description makes Gemini reject the right frame, and hiding the search's best guess loses it.
+        if (r.verify.match === "no" && searchTop(r)) {
+          tile.classList.add("is-kept");
+          verdict.title = `${r.verify.reason || ""}
+Vẫn giữ chỗ: ảnh top 3 của tìm kiếm. Mô tả có thể không khớp từng chữ với ảnh đúng.`.trim();
+        }
+        else if (r.verify.match === "no") tile.hidden = !showRejectedResults;
       }
       grid.appendChild(tile);
     }
-    const rejected = searchV2 ? results.filter(r => r.verify?.match === "no").length : 0;
+    const rejected = searchV2 ? results.filter(r => r.verify?.match === "no" && !searchTop(r)).length : 0;
     if (rejected) {
       const toggle = document.createElement("button");
       toggle.type = "button";
@@ -401,7 +407,7 @@
       toggle.textContent = label();
       toggle.addEventListener("click", () => {
         showRejectedResults = !showRejectedResults;
-        grid.querySelectorAll('.thumb[data-verify="no"]').forEach(tile => { tile.hidden = !showRejectedResults; });
+        grid.querySelectorAll('.thumb[data-verify="no"]:not(.is-kept)').forEach(tile => { tile.hidden = !showRejectedResults; });
         toggle.textContent = label();
       });
       grid.appendChild(toggle);
@@ -1281,9 +1287,13 @@
   verifyToggle.addEventListener("change", updateVerification);
   verifyLimit.addEventListener("change", updateVerification);
 
-  // Confirmed matches first; partial and unchecked keep their search order; rejected last.
+  // The search's own top frames (by its rank, before any check).
+  function searchTop(row) { return (row.final_rank || row.clip_rank || Infinity) <= 3; }
+
+  // Confirmed matches first; partial and unchecked keep their search order; rejected last, except the search's
+  // top 3, which keep their place (marked) so a loose description cannot bury the search's best guesses.
   function orderByVerification(rows) {
-    const rank = (row) => ({ yes: 0, no: 2 })[row.verify?.match] ?? 1;
+    const rank = (row) => (row.verify?.match === "no" && searchTop(row) ? 1 : ({ yes: 0, no: 2 })[row.verify?.match] ?? 1);
     return rows.map((row, index) => ({ row, index }))
       .sort((a, b) => rank(a.row) - rank(b.row) || a.index - b.index)
       .map(({ row }) => row);

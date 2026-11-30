@@ -41,7 +41,7 @@ class KisFinder:
             query, details, conditions = plan.global_query_en, list(plan.detail_queries_en), tuple(plan.conditions)
         except Exception as exc:  # The planner is an aid: search the description as written.
             log.warning("qa_kis_plan_failed error=%s", getattr(exc, "args", [exc])[0])
-        rows, *_ = await self.engine.search_demo(query, self.k, details, "clip_region", conditions)
+        rows, *_ = await self.engine.search_demo(query, self.k, details, "clip_region", conditions, original=description)
         ids = [row["id"] for row in rows]
         confirmed, rejected, partial = set(), set(), set()
         # Without image checks QA reads frames in the search order, as the KIS tab lists them. A text-only

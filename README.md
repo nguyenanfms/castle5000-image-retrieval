@@ -133,6 +133,8 @@ To time a question again, change a word or clear the matching cache.
 
 The search history (`output/search-history.sqlite3`, about 1 MB a day of heavy use) keeps everything by default. Set `SEARCH_HISTORY_KEEP_DAYS=7` in `.env` to keep only the last 7 days; old entries are removed once a day, except searches you graded in **Nhật ký** (they feed MRR and Hit@K). `output/qa-api.log` already rotates at 3 × 2 MB.
 
+Search uses both the planner's English sentence and the words you typed (`SEARCH_ORIGINAL_WEIGHT=0.5`), so a slightly different wording moves the results less. Gemini's check of the top frames never hides the search's own top 3: if it rejects one, the frame keeps its place with a "Không khớp" badge.
+
 When you have already found the frame in the search tab, open it and use **Hỏi về ảnh này**: QA then answers about that frame only. A free QA question reads frames in the search tab's order and answers from the first one it confirms shows the moment (`QA_SCENE_CHOICE=search_order`, the default). `best_match` instead compares the frames side by side and picks the one closest to the description word for word. When the description is loose, the reader can still reject the frame you know is right.
 
 ## Submit answers to DRES
