@@ -11,31 +11,64 @@ Search 5,000 kitchen images by describing a scene, or ask a question about what 
 
 The team uses SigLIP 2 for image retrieval in both KIS and Q&A. The [search history](docs/SEARCH_HISTORY.md) records the query and ranked image IDs for evaluation after the competition.
 
+Each request takes one of three paths. A Q&A question about one described moment finds its evidence with the same image search as the search tab.
+
 ```mermaid
-flowchart TD
-    A["Scene description, Vietnamese or English"] --> K1
-    subgraph KIS["Image search (the search tab)"]
-        K1["Gemini writes an English caption, detail phrases and conditions"] --> K2["SigLIP 2 vector: caption + 0.5 x the typed words"]
-        K2 --> K3["Score all frames, add metadata text matches, keep one frame per event"]
-        K3 --> K4["Region index checks the details and conditions"]
-        K4 --> K5["Ranked frames"]
-    end
-    K5 --> V["Optional Gemini check of the top frames: always the top 3, matches first"]
-    Q["Question"] --> P["Gemini plans: question type, scope, scene description"]
-    P -->|"one described moment"| D["Only the scene description"]
-    D --> K1
-    K5 -->|"frames in search order"| R["Gemini reads up to 8 frames; Grounding DINO proposes boxes for counts"]
-    R --> C["The first frame confirmed as the moment answers"]
-    P -->|"distinct people in the whole session"| S["Frames chosen from metadata, people compared across frames, duplicates checked on the machine"]
-    C --> E["Answer with evidence frames and boxes"]
-    S --> E
+flowchart LR
+    T["Search tab:<br/>description"] --> K["1 · Image search"]
+    Q["Q&A tab:<br/>question"] --> P["Gemini plans<br/>the question"]
+    P -->|"about one moment"| O["2 · One-moment Q&A"]
+    P -->|"distinct people,<br/>whole session"| S["3 · Session people count"]
+    O -->|"searches with"| K
 ```
 
-**Image search.** Gemini turns the description into an English caption, detail phrases and conditions. SigLIP 2 matches that caption, blended with the words you typed, against whole-image embeddings. The app adds text matches from precomputed image descriptions, keeps one frame per event, and uses the region index to check details such as clothing or objects. With Gemini enabled, the top frames are then checked against each stated detail: matches move up, rejected frames fold away, and a frame of the same moment as a matching one takes that verdict (shown "≈"). Without a key, enter an English scene description and add conditions manually.
+### 1 · Image search (KIS)
 
-**Q&A.** Q&A finds its evidence with the same image search. For a question about one described moment, only the description is searched, exactly as the search tab would; Gemini reads the frames in search order (Grounding DINO proposes boxes for counts) and answers from the first frame it confirms shows the moment. Yes/no questions get a yes or no. A count of distinct people across the session takes a separate path: frames chosen from the metadata, people compared across frames, and possible duplicates flagged for you to check. That estimate depends on frame coverage and cross-frame matching.
+```mermaid
+flowchart LR
+    A["Description<br/>VI or EN"] -->|"Gemini, cached"| B["English caption,<br/>details, conditions"]
+    B --> C["SigLIP 2 query:<br/>caption + 0.5 × typed words"]
+    C -->|"all 5,000 frames"| D["Score + metadata match,<br/>one frame per event"]
+    D --> E["Region check<br/>of the details"]
+    E --> F["Top 50"]
+    F -->|"top 3 + metadata picks"| G["Gemini check<br/>(optional)"]
+    G -->|"match ↑ · reject hidden<br/>same moment ≈"| H["Order shown"]
+```
 
-The [system diagrams](docs/so-do-he-thong/index.html) show each path in more detail (in Vietnamese).
+Ranking runs on the machine in a few seconds. The Gemini check reads the number of top frames set in the tab (4 by default) and only reorders them: matches move up, rejected frames fold away, and a frame from the same moment as a match shows "≈".
+
+### 2 · Q&A about one moment (count, colour, action, yes or no)
+
+```mermaid
+flowchart LR
+    Q["Question"] -->|"scene part"| D["Description"]
+    Q -->|"asked part"| W["What is asked"]
+    D -->|"same as the search tab"| S["1 · Image search"]
+    S -->|"frames in search order"| R["Gemini reads frames;<br/>DINO boxes for counts"]
+    W --> R
+    R -->|"first frame confirmed<br/>as the moment"| A["Answer + evidence frame<br/>+ boxes"]
+```
+
+The description only picks the frame; the asked part is answered on it. A count covers everyone of that kind in the frame, not only the described person, and a yes or no question gets yes or no.
+
+### 3 · Distinct people in the whole session
+
+```mermaid
+flowchart LR
+    M["Image metadata"] -->|"busiest frame +<br/>outfit coverage"| F["About 18 frames"]
+    F --> L["Gemini lists people<br/>in the busiest frame"]
+    F -->|"each frame vs the busiest"| C["Gemini marks<br/>newcomer candidates"]
+    L --> G["Gemini assigns each<br/>candidate: listed or new"]
+    C --> G
+    G -->|"clothing and gender<br/>checked on the machine"| R["People list<br/>(saved to disk)"]
+    R -->|"re-ID + attributes"| O["Count + boxes,<br/>suspected duplicates flagged"]
+```
+
+This path does not use image search. The list is saved in `runtime-data/qa-people-roster.json`, so the answer stays the same until that file is deleted; it can still be off by a few people, so check the tiles marked "nghi trùng".
+
+**Most people at once.** Q&A reads the 16 frames the metadata marks as busiest and answers "at least N".
+
+The [system diagrams](docs/so-do-he-thong/index.html) show the same paths in more detail (in Vietnamese).
 
 ## Run locally
 
