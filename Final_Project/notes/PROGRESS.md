@@ -510,6 +510,37 @@ Khi lập kế hoạch, đã xác minh baseline qua API cùng báo cáo đã lư
 3. Soát diff, chạy test trong checkout đã đồng bộ và kiểm luồng SigLIP 2 + BM25, Qwen trên dữ liệu thật với asset trên D. Sau khi push, đối chiếu commit local với ref `refs/heads/ph` trên GitHub.
 
 - Đã kiểm checkout đã đồng bộ bằng `python -m pytest -q`, **58 test qua**. Khởi chạy app từ checkout trong tiến trình kiểm thử riêng với dữ liệu và model sẵn trên D. App nạp đủ 4.971 ảnh, dùng SigLIP 2 + BM25 và trả `day1_Kitchen_08_353` hạng 1, ghi lượt tìm vào JSONL và Qwen trả **Xanh dương**. Không gọi Gemini hoặc DRES thật. Đã soát danh sách file xuất bản và kiểm quy tắc ignore trước khi commit.
+- Đã push commit `47bc843aae4ff523b0e86426062c80ec3d93ebd9` lên `origin/ph`. `git ls-remote` xác nhận GitHub trỏ đúng commit và checkout sạch. [Bản đã push](https://github.com/nguyenanfms/castle5000-image-retrieval/commit/47bc843aae4ff523b0e86426062c80ec3d93ebd9)
+
+## Chạy trọn đợt thực nghiệm A, B, C và QA
+
+1. **Khóa baseline và nhãn.** Kiểm cổng 8006, model local, kết quả test, generation, tập ảnh được phép hiện và phiên bản nhãn. Replay lại 88 lượt để khớp thứ hạng đã lưu trước khi so biến thể.
+2. **A và B.** So lưới 20/24/48 dưới hai ngân sách trong file kế hoạch, đo thêm thời gian hiện thumbnail và viewport bằng trình duyệt local. Dùng cùng câu, pool, trọng số và BM25 để so B trên cả CLIP và SigLIP 2. Báo ca được/mất tại top 24/100/200, chi phí scorer và độ phủ qua các mốc.
+3. **C và QA.** Đối chứng toàn ảnh, ô chồng lấn và box đã có, xem riêng ca còn thiếu đích sau B. Đo lại QA local theo từng nhóm với ảnh cho sẵn và ảnh do SigLIP 2 truy xuất, ghi đúng/sai/bỏ qua và thời gian. Kiểm hai ảnh và xác nhận DRES mock.
+4. **Kiểm tra khả năng áp dụng.** So trên các ca mới được mô tả từ ảnh trước khi xem hạng. Đánh dấu rõ dữ liệu nhãn đã kiểm và mẫu sinh nháp. Chọn mặc định theo chất lượng cùng chi phí, ghi rõ các tiêu chí cần người dùng thật hoặc người gán nhãn thứ hai.
+
+- Baseline qua **58 test**, API báo SigLIP 2 + BM25, Qwen 4B, 4.971 ảnh và 21 `test_card` ẩn. Replay A tái lập đúng SHA-256 của báo cáo đã lưu. B trên CLIP cũng tái lập 88 hạng phương pháp cũ. Trên SigLIP 2, B trùng baseline và có tín hiệu thăm dò tốt tại 30/60 giây.
+- Khóa 19 cửa sổ mới sau khi xem ảnh mốc và láng giềng, trước khi mở báo cáo hạng. Chỉ cân nhắc đưa biến thể lên web nếu cải thiện lặp lại trên ca mới, giữ độ phủ ở các mốc và đáp ứng ngân sách. Nhãn mới do một người rà, nên các kết quả nhỏ vẫn cần người xác nhận độc lập. [Ca và nhãn mới](../evaluation/kis_new_windows_20261130.jsonl)
+- **A.** Lưới 24 với tổng 24 ảnh phân biệt cho cùng kết quả khi dùng quota và lưới hiện tại trên cả hai tập, lần lượt 12/22 và 3/19. Chrome đo 36 lượt theo lưới 20/24/48, với p95 từ gửi câu đến thumbnail đầu khoảng 546 ms trên 12 lượt của lưới 24. Thử nghiệm này quan sát viewport bằng script. Đã thêm lựa chọn lưới 20/24/48 lên web.
+- **B.** Trên 22 ca, SigLIP 2 cộng điểm theo người tăng Hit@24 tại 30/60 giây từ **8/10** lên **10/13**, tổng từng vào top 24 qua bốn mốc vẫn 14/22. Trên 19 ca mới, tăng từ **5 lên 9/19**, 4 ca thêm và 0 ca mất theo nhãn đã rà. Chọn triển khai làm mode `siglip2_people` trên bản thử **8008**. Python **58 test qua**, live **76/76 top 24** đúng thứ tự benchmark, cold 14,95 giây và p95 HTTP sau nạp **0,402 giây**. Chrome 16 mục, 0 lỗi trang và 0 request ngoài localhost. SigLIP 2 + BM25 là mặc định.
+- **C.** Trong pilot 100 ảnh có chứa ảnh mốc, SigLIP 2 toàn ảnh và ghép thêm box CLIP cùng 21/22 top 24 tại 60 giây. Trong 3 ca B còn thiếu đích, toàn ảnh 3/3 và có box 2/3. Chọn kênh toàn ảnh.
+- **QA.** Chạy lại 24 câu với SigLIP 2 và Qwen. Cho đúng ảnh, Qwen trả đúng 14/16, còn lấy top 1 đúng 8/16. Câu hai ảnh cùng lượt đúng 0/4, tách hai vế đã soạn đúng 3/4. Trên web 8008 Qwen trả đúng màu màn hình laptop, A/B và xác nhận QA qua DRES mock.
+- Đã chuẩn bị 240 cửa sổ nháp để rà. Bộ đã thử gồm 22 ca cũ và 19 ca mới. Đo tương tác với người thi, ghim thủ công và đối chiếu nhãn độc lập còn là phần cần người tham gia. [Bảng đầy đủ và báo cáo từng lượt](../EXPERIMENTS_VI.md#đợt-thực-nghiệm-theo-kế-hoạch-ds314)
+- **Rà trước khi đưa B vào kiến trúc chính.** So H@5 và H@100 trên cả hai tập. B không giảm số ca top 5 ở các mốc đã đo, nhưng một ca bếp trống hai thớt tụt từ hạng 68 xuống 115 tại 60 giây trên bộ cũ. Chạy 16 câu QA một ảnh qua hai mode trên 8008 với cùng Qwen, tái sử dụng lời đáp đã đo nếu ảnh đầu giống nhau. Có 5 ca đổi ảnh top 1. B nâng số ảnh đúng ID trong top 24 từ 8 lên 9, nhưng kết quả đáp án đổi từ **8 đúng / 3 sai / 5 bỏ qua** thành **8 đúng / 4 sai / 4 bỏ qua**. Đủ bằng chứng cho tùy chọn B khi tìm KIS. Chuyển mặc định cần rà độc lập ca tăng/mất và kiểm thêm trên đề của người thi. [QA đối chứng hai mode](../artifacts/kis_experiment_plan_20261130/qa_base_vs_people.json)
+
+## Đưa chế độ theo người vào bản chính 8006
+
+1. Kiểm tra cổng sau khi mở máy. Cổng 8006 trống và Ollama 11434 nhận Qwen3-VL 4B. Khởi động qua `scripts/start.ps1` với asset trên D.
+2. Xác minh cổng 8006 nhận **4.971 ảnh**, ẩn **21 test card**, mặc định `siglip2_hybrid` và có lựa chọn `siglip2_people`. Thử cùng câu trên hai mode, ảnh `12_1222.jpg` từ hạng **36** lên **24**. JSONL ghi đúng mode và hạng.
+3. Qwen nạp sau **14,3 giây** và trả **Xanh dương** cho QA trên ảnh laptop QR thật. Chrome qua **16 mục**, có bộ chọn theo người, A/B và xác nhận KIS/QA mock. Có 0 lỗi trang và 0 request ngoài localhost. `python -m pytest -q` qua **58 test**. [API trên 8006](../artifacts/kis_experiment_plan_20261130/release_8006_validation.json) · [Chrome trên 8006](../artifacts/kis_experiment_plan_20261130/release_8006_browser.json) · [Cách chọn chế độ](../README_VI.md#tìm-ảnh-theo-từng-người)
+
+## Đồng bộ bản thi có tìm theo người lên nhánh ph
+
+1. Kiểm tra bản chính 8006 nạp 4.971 ảnh, có tùy chọn theo người và Qwen local. Xác minh nhánh `ph` đang ở `47bc843` trước khi đồng bộ.
+2. Đồng bộ source, các ca kiểm thử nội bộ, benchmark và tài liệu ngày thi. Giữ cấu hình repo partner tương đối theo thư mục checkout.
+3. Soát diff và test trong checkout, đối chiếu thật một truy vấn KIS và một câu QA. Push nhánh `ph` và xác nhận ref GitHub.
+
+- Checkout đã đồng bộ qua **58 test**. Chạy app thử từ checkout bằng asset trên D, xác minh 4.971 ảnh, 21 test card ẩn, mặc định SigLIP 2 + BM25 và có lựa chọn theo người. Thử KIS `12_1222.jpg` từ hạng **36 lên 24** và QA laptop QR trả **Xanh dương**. Soát 21 file nguồn và tài liệu thay đổi trước commit. [Checklist trước giờ thi](../README_VI.md#kiểm-tra-trước-giờ-thi)
 
 ## Lệnh tiếp tục
 

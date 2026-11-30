@@ -12,12 +12,14 @@ from PIL import Image, ImageOps
 
 from .catalog import scan, chronological
 from .model import ClipEncoder, ClipTextEncoder
-from .siglip2 import SiglipRetrieval
-
-
-SIGLIP2_MODES = {"siglip2", "siglip2_hybrid"}
-HYBRID_MODES = {"hybrid", "siglip2_hybrid"}
 from .partner_metadata import load_metadata_matcher
+from .siglip2 import SiglipRetrieval
+from .structured_metadata import build_structured_metadata, structured_rows
+
+
+PEOPLE_MODE = "siglip2_people"
+SIGLIP2_MODES = {"siglip2", "siglip2_hybrid", PEOPLE_MODE}
+HYBRID_MODES = {"hybrid", "siglip2_hybrid", PEOPLE_MODE}
 
 
 def atomic_json(path, payload):
@@ -152,6 +154,8 @@ class SearchIndex:
         self.ordered = sorted(self.records, key=chronological)
         self.metadata_matcher = None
         self.metadata_error = None
+        self.people_matcher = None
+        self.people_error = None
         try:
             self.metadata_matcher = load_metadata_matcher(cfg, self.records)
         except (OSError, ImportError, SyntaxError, ValueError, KeyError, AttributeError, TypeError) as exc:
@@ -161,6 +165,16 @@ class SearchIndex:
 
     def load_siglip2(self):
         self.siglip2 = SiglipRetrieval(self.cfg.siglip2_dir, self.records)
+
+    def load_people_metadata(self):
+        matcher = self.metadata_matcher
+        if matcher is None or self.cfg.image_metadata_dir is None:
+            return
+        try:
+            rows = structured_rows(self.cfg.image_metadata_dir / "metadata.jsonl", matcher.ids)
+            self.people_matcher = build_structured_metadata(matcher, rows)
+        except (OSError, ImportError, ValueError, KeyError, AttributeError, TypeError) as exc:
+            self.people_error = str(exc)[:230]
 
     @property
     def default_search_mode(self):
@@ -204,6 +218,8 @@ class SearchIndex:
         text = query.strip() and not image_key
         hybrid = text and mode in HYBRID_MODES and self.metadata_matcher is not None
         if mode in SIGLIP2_MODES and self.siglip2 is not None and (text or image_key):
+            if hybrid and mode == PEOPLE_MODE and self.people_matcher is not None:
+                return PEOPLE_MODE
             return "siglip2_hybrid" if hybrid else "siglip2"
         return "hybrid" if hybrid else "clip"
 
@@ -229,7 +245,12 @@ class SearchIndex:
         vector = vector / max(float(np.linalg.norm(vector)), 1e-12)
         if mode in HYBRID_MODES:
             visual_scores = matrix @ vector
-            bonus = self.metadata_matcher.bonus(query, visual_scores, self.cfg.metadata_weight)
+            if mode == PEOPLE_MODE:
+                flat = self.metadata_matcher.match(query)
+                _, people_match, _, _ = self.people_matcher.match(query, flat)
+                bonus = (self.cfg.metadata_weight * float(visual_scores.std()) * people_match).astype(visual_scores.dtype)
+            else:
+                bonus = self.metadata_matcher.bonus(query, visual_scores, self.cfg.metadata_weight)
             scores = (visual_scores + bonus)[indices]
         else:
             scores = matrix[indices] @ vector

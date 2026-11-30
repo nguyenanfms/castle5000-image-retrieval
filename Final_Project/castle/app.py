@@ -13,12 +13,12 @@ from .auto_answer import (AutoAnswer, AutoAnswerError, GEMINI_PRIMARY, OLLAMA_FR
                           remaining_hint_time, verification_models)
 from .config import load_config
 from .dres import DresGateway, DresError
-from .index import HYBRID_MODES, SearchIndex
+from .index import HYBRID_MODES, PEOPLE_MODE, SearchIndex
 from .search_log import SearchLog
 from .siglip2 import SIGLIP2_MODEL
 
 
-SearchMode = Literal["clip", "hybrid", "siglip2", "siglip2_hybrid"]
+SearchMode = Literal["clip", "hybrid", "siglip2", "siglip2_hybrid", PEOPLE_MODE]
 
 
 class SearchBody(BaseModel):
@@ -99,6 +99,8 @@ def create_app(cfg=None, index_factory=SearchIndex, gateway_factory=DresGateway,
                 app.state.index.load_siglip2()
             except (OSError, ValueError, KeyError, ImportError, RuntimeError) as exc:
                 app.state.siglip2_error = str(exc)[:300]
+            else:
+                app.state.index.load_people_metadata()
         app.state.gateway = gateway_factory(cfg)
         app.state.search_log = SearchLog(cfg.artifacts_dir)
         app.state.auto_answer = None
@@ -185,6 +187,8 @@ def create_app(cfg=None, index_factory=SearchIndex, gateway_factory=DresGateway,
                 "metadata": {"available": matcher is not None,
                              "coverage": matcher.coverage if matcher else 0,
                              "test_cards_hidden": len(idx.hidden_filenames) if idx else 0,
+                             "people_available": idx is not None and idx.people_matcher is not None,
+                             "people_error": idx.people_error if idx else None,
                              "error": idx.metadata_error if idx else None},
                 "dres_url": cfg.dres_url, "collection": cfg.collection,
                 "hint_pipeline": enable_hint_pipeline,
@@ -214,8 +218,12 @@ def create_app(cfg=None, index_factory=SearchIndex, gateway_factory=DresGateway,
             record_search(idx, parameters, context, [], start, status_code=503)
             raise HTTPException(503, "Khong nap/ma hoa duoc model. Chay doctor va xem terminal: " + str(exc)[:300]) from None
         logged = record_search(idx, parameters, context, results, start)
-        notice = ("Điểm ảnh và điểm BM25 dùng để xếp hạng." if logged["search_mode"] in HYBRID_MODES else
-                  "Điểm cosine dùng để xếp hạng. Ưu tiên mô tả tiếng Anh ngắn.")
+        if logged["search_mode"] == PEOPLE_MODE:
+            notice = "Xếp hạng theo điểm ảnh, metadata theo trường và chi tiết thuộc cùng một người."
+        elif logged["search_mode"] in HYBRID_MODES:
+            notice = "Điểm ảnh và điểm BM25 dùng để xếp hạng."
+        else:
+            notice = "Điểm cosine dùng để xếp hạng. Ưu tiên mô tả tiếng Anh ngắn."
         return {"results": results, "notice": notice, **logged, "task_logged": bool(context.get("task_ref"))}
 
     @app.get("/api/neighbors/{key}")

@@ -1,6 +1,6 @@
 import numpy as np
 
-from scripts.benchmark_kis_metadata import StructuredMetadata, distinct_assignment, normalize, people_clauses
+from castle.structured_metadata import StructuredMetadata, distinct_assignment, normalize, people_clauses
 
 
 def test_two_roles_cannot_use_the_same_metadata_person():

@@ -2,9 +2,16 @@
 
 [Mở Castle Local bản chính](http://127.0.0.1:8006/)
 
+## Kiểm tra trước giờ thi
+
+1. Trên máy đã chuẩn bị dữ liệu ở ổ D, mở **8006**. Nếu trang báo từ chối kết nối, chạy [lệnh khởi động](#khởi-động-local) rồi giữ PowerShell mở.
+2. Chọn **SigLIP 2 + BM25** và tìm `an open silver laptop held close to the camera in a kitchen with a bright QR code on a dark blue screen`. Bản đã kiểm đưa `08_353.jpg` lên đầu. Dòng kết quả hiện **Đã lưu log**.
+3. Mở ảnh đó, chọn **QA** trong **Kiểm ảnh theo yêu cầu** và hỏi **Màu nền trên màn hình laptop hiển thị mã QR là màu gì?** Qwen local trả **Xanh dương** trên bài kiểm. Làm lượt này trước giờ thi để nạp cả hai model.
+4. Khi vào buổi thi, mở tab **8006** và theo [các bước làm KIS và QA](#khi-đề-được-chiếu-trên-màn-hình-lớp).
+
 | Khâu | Cấu hình chính |
 |---|---|
-| Tìm ảnh KIS và QA | **SigLIP 2 + BM25** local. Chọn **CLIP + BM25** ở thanh bên khi cần. |
+| Tìm ảnh KIS và QA | Mặc định **SigLIP 2 + BM25** local. Có **BM25 theo người** cho KIS và **CLIP + BM25** để đối chiếu. |
 | Kiểm một ảnh đã chọn | **Qwen3-VL 4B qua Ollama**. |
 | QA cần hai ảnh | Chọn ảnh A và B rồi dùng **Đối chiếu A/B**. |
 | Nộp bài | Người thi xác nhận gửi ID ảnh KIS hoặc đáp án chữ QA. |
@@ -61,14 +68,20 @@ Trong bản clone nhánh `ph`, mở thư mục `Final_Project/`. `partner_repo_d
 
 [Cài venv](EXPERIMENTS_VI.md#2-cài-bằng-venv-ml-gpu-có-sẵn) · [Tạo và kiểm tra chỉ mục](EXPERIMENTS_VI.md#3-tạo-chỉ-mục)
 
+### Tìm ảnh theo từng người
+
+Trên [bản chính 8006](http://127.0.0.1:8006/), chọn **SigLIP 2 + BM25 theo người** trong **Phương pháp tìm ảnh** khi đề KIS cần phân biệt ai mặc áo gì, đứng ở đâu hoặc làm gì. Cách này ghép chi tiết vào cùng một người rồi cộng điểm metadata vào điểm SigLIP 2. Lượt tìm được ghi với mode `siglip2_people`. Trên 19 ca mới đã rà, số ca từng có ảnh đúng trong top 24 tăng từ 5 lên 9.
+
+Mặc định là **SigLIP 2 + BM25**. Khi tìm ảnh bằng chứng cho QA, chọn chế độ mặc định, mở ảnh phù hợp rồi dùng Qwen để gợi ý đáp án. Có thể chọn lưới 20, 24 hoặc 48 ảnh. [Đối chứng theo kế hoạch DS314](EXPERIMENTS_VI.md#đợt-thực-nghiệm-theo-kế-hoạch-ds314)
+
 <a id="5-luyện-local-và-nộp-kis-qa-qua-dres"></a>
 <a id="tự-nộp-kis-và-qa"></a>
 
 ## Khi đề được chiếu trên màn hình lớp
 
 1. Mở Castle Local, chọn **DRES thật**, đăng nhập bằng tài khoản BTC cấp và chọn đúng buổi thi đang `ACTIVE`. Khi chuyển câu, bấm **Cập nhật task** và xem loại KIS hoặc QA.
-2. Đọc phần đề đã chiếu. Nhập một cụm tiếng Anh ngắn vào **Tìm ảnh**, ưu tiên hành động, vật thể, màu và vị trí. Khi có gợi ý mới, cập nhật mô tả và tìm lại. Lặp lại ở bốn hoặc năm mức theo nhịp chiếu.
-3. Mở ứng viên, xem ảnh lớn và các frame lân cận. Khi cần model hỗ trợ, mở **Kiểm ảnh theo yêu cầu**, nhập đề KIS hoặc câu hỏi QA và bấm **Kiểm ảnh bằng Qwen local**.
+2. Đọc phần đề đã chiếu. Nhập một cụm tiếng Anh ngắn vào **Tìm ảnh**, ưu tiên hành động, vật thể, màu và vị trí. Mỗi khi có gợi ý mới, giữ các chi tiết còn đúng, thêm chi tiết phân biệt rồi tìm lại. Lặp lại theo bốn hoặc năm mức thầy chiếu.
+3. Với KIS cần phân biệt nhiều người theo áo, vị trí hoặc hành động, thử **SigLIP 2 + BM25 theo người**. Với QA, dùng **SigLIP 2 + BM25** để tìm ảnh bằng chứng. Mở ảnh lớn và xem frame lân cận. Khi cần, mở **Kiểm ảnh theo yêu cầu**, nhập đề hiện tại và bấm **Kiểm ảnh bằng Qwen local**.
 4. Khi chốt, bấm nút nộp theo loại task, xác nhận và đọc **Lịch sử nộp trong phiên** trước khi thao tác tiếp.
 
 ### Nộp KIS từ Castle Local
@@ -136,10 +149,10 @@ Hạng phản ánh danh sách tìm mà hệ thống trả về. Ảnh ở trang 
 
 ## Xử lý sự cố tại chỗ
 
-- **`ERR_CONNECTION_REFUSED`**. Mở địa chỉ Uvicorn in ra và kiểm tra terminal server còn chạy.
-- **Ollama thiếu model**. Kiểm tra `ollama list` và chờ `qwen3-vl:4b-instruct` tải xong. Có thể tiếp tục tìm ảnh và xác nhận bằng tay.
+- **`ERR_CONNECTION_REFUSED`**. Chạy [lệnh khởi động](#khởi-động-local), chờ Uvicorn in cổng 8006 rồi tải lại tab.
+- **Ollama thiếu model**. Kiểm tra `ollama list` có `qwen3-vl:4b-instruct` và tiến trình Ollama đọc kho `D:\OllamaModels`. Khi đã thấy model, chạy `.\scripts\warm_review.ps1` để nạp. Bạn vẫn có thể tìm ảnh, mở bằng chứng và nhập đáp án QA bằng tay.
 - **Gemini HTTP 401 hoặc 403**. Kiểm tra khóa và tùy chọn `-EnablePaidReview` nếu đang thử nút trả phí.
 - **Hết ngân sách 20 giây**. Tiếp tục duyệt ảnh đang mở hoặc dùng **Tìm ảnh** với mô tả EN ở mốc mới.
 - **`Task này đã có lượt nộp`**. Xem lịch sử phiên. Khi màn hình lớp chuyển task, bấm **Cập nhật task** rồi nhập đề mới.
 
-[Nhật ký thực nghiệm, cách chạy benchmark và kết quả](EXPERIMENTS_VI.md) · [Mốc GitHub đã bàn giao](https://github.com/nguyenanfms/castle5000-image-retrieval/tree/10f6535/Final_Project)
+[Nhật ký thực nghiệm, cách chạy benchmark và kết quả](EXPERIMENTS_VI.md) · [Mã nguồn nhánh ph](https://github.com/nguyenanfms/castle5000-image-retrieval/tree/ph/Final_Project)

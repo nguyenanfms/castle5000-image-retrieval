@@ -167,7 +167,7 @@ def metrics(rows):
     return summary
 
 
-def run(source, regions, metadata_report, out):
+def run(source, regions, metadata_report, out, global_encoder="clip", cached_crops=None):
     cfg = load_config()
     index = SearchIndex(cfg)
     manifest = read_json(source / "manifest.json")
@@ -182,7 +182,8 @@ def run(source, regions, metadata_report, out):
     names = [r["filename"] for r in index.records]
     hidden = np.array([name in index.hidden_filenames for name in names])
     with np.load(source / "scores.npz", allow_pickle=False) as data:
-        clip, lexical = data["clip"], data["bm25_match"]
+        clip, siglip, lexical = data["clip"], data["siglip"], data["bm25_match"]
+    whole = clip if global_encoder == "clip" else siglip
     with np.load(cfg.artifacts_dir / f"kis_two_crops_{generation}.npz", allow_pickle=False) as data:
         if data["ids"].tolist() != [r["item_name"] for r in index.records]:
             raise ValueError("Overlapping-crop cache uses different image IDs.")
@@ -191,28 +192,47 @@ def run(source, regions, metadata_report, out):
     selected = pilot_ids(manifest["cases"], clip, lexical, hidden, weight)
     boxes, audit = load_boxes(regions, {names[i] for i in selected}, set(names))
     print(f"Verified box archive. Pilot images: {len(selected)}, focus cases: {sorted(focus)}.", flush=True)
-    start = perf_counter()
-    index.query_vector("a kitchen")
-    cold_ms = (perf_counter() - start) * 1000
-    vectors, owners, timings, gpu = encode_pilot(index, selected, boxes)
-    np.savez_compressed(out / "pilot_regions.npz", vectors=vectors.astype(np.float16), owners=owners,
-                        ids=np.asarray([names[i] for i in selected]))
+    if cached_crops:
+        with np.load(cached_crops, allow_pickle=False) as data:
+            if data["ids"].tolist() != [names[i] for i in selected]:
+                raise ValueError("Cached pilot crop IDs differ")
+            vectors, owners = data["vectors"].astype(np.float32), data["owners"]
+        expected = np.repeat(np.arange(len(selected)), [len(boxes.get(names[i], ())) for i in selected])
+        if not np.array_equal(owners, expected) or not np.isfinite(vectors).all():
+            raise ValueError("Cached crop vectors differ from the pilot box manifest")
+        # Recover unit query vectors from the dense scores and the original image matrix.
+        query_matrix, _, rank, _ = np.linalg.lstsq(index.matrix.astype(np.float64), clip.T, rcond=None)
+        if rank != index.matrix.shape[1] or not np.allclose(index.matrix @ query_matrix, clip.T, atol=1e-6):
+            raise ValueError("Could not recover cached CLIP query vectors")
+        queries = [unit(vector.astype(np.float32)) for vector in query_matrix.T]
+        cold_ms, timings, gpu, reserved = None, [], [], None
+    else:
+        start = perf_counter()
+        index.query_vector("a kitchen")
+        cold_ms = (perf_counter() - start) * 1000
+        vectors, owners, timings, gpu = encode_pilot(index, selected, boxes)
+        reserved = (index.encoder.torch.cuda.max_memory_reserved() / 2**20
+                    if index.encoder.device == "cuda" else None)
+        np.savez_compressed(out / "pilot_regions.npz", vectors=vectors.astype(np.float16), owners=owners,
+                            ids=np.asarray([names[i] for i in selected]))
+        queries = [unit(index.query_vector(query)) for case in manifest["cases"] for query in case["queries"]]
     rows = []
     j = 0
     for case in manifest["cases"]:
         targets = {selected.index(i) for i in case["targets"]}
-        for second, query in zip(SECONDS, case["queries"], strict=True):
-            order = rank_pilot(vectors, owners, clip[j, selected], overlap[selected],
-                               unit(index.query_vector(query)), lexical[j, selected], weight)
+        for second in SECONDS:
+            order = rank_pilot(vectors, owners, whole[j, selected], overlap[selected], queries[j],
+                               lexical[j, selected], weight)
             rows.append({"case_id": case["id"], "second": second,
                          "rank": {name: best_rank(order, targets) for name, order in order.items()}})
             j += 1
     atomic_json(out / "report.json", {"generation": generation, "audit": audit,
+                "global_encoder": global_encoder, "region_encoder": "clip",
+                "cached_crops": str(cached_crops) if cached_crops else None,
                 "pilot_size": len(selected), "pilot_boxes": boxes, "encoded_crops": len(owners),
                 "focus_cases": sorted(focus), "cold_text_ms": cold_ms, "gpu_sampled_peak_mib": max(gpu, default=None),
-                "frame_encode_ms_p50_p95": np.percentile(timings, [50, 95]).tolist(),
-                "codec_gpu_peak_reserved_mib": index.encoder.torch.cuda.max_memory_reserved() / 2**20
-                if index.encoder.device == "cuda" else None, "rows": rows,
+                "frame_encode_ms_p50_p95": np.percentile(timings, [50, 95]).tolist() if timings else None,
+                "codec_gpu_peak_reserved_mib": reserved, "rows": rows,
                 "all": metrics(rows), "focus": metrics([row for row in rows if row["case_id"] in focus])})
     print(f"Wrote {len(rows)} pilot ranks to {out}.", flush=True)
 
@@ -222,10 +242,12 @@ def main():
     parser.add_argument("--scores", type=Path, required=True)
     parser.add_argument("--regions", type=Path, required=True)
     parser.add_argument("--metadata-report", type=Path, required=True)
+    parser.add_argument("--global-encoder", choices=("clip", "siglip"), default="clip")
+    parser.add_argument("--cached-crops", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True)
-    run(args.scores, args.regions, args.metadata_report, args.out)
+    run(args.scores, args.regions, args.metadata_report, args.out, args.global_encoder, args.cached_crops)
 
 
 if __name__ == "__main__":

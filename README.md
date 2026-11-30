@@ -4,7 +4,7 @@
 
 Sơ đồ hoạt động: mở `docs/so-do-he-thong/index.html` (vẽ lại bằng `python docs/so-do-he-thong/ve_so_do.py`).
 
-Nhánh `ph` có **Castle Local** trong `Final_Project/`, chạy ở `http://127.0.0.1:8006/`. Bản chính tìm ảnh bằng **SigLIP 2 + BM25**, kiểm ảnh và gợi ý đáp án QA bằng **Qwen3-VL 4B qua Ollama**. Người thi xác nhận nộp KIS hoặc QA. Web có DRES mock để luyện và lưu thứ hạng từng lượt tìm. [Hướng dẫn chạy và chuẩn bị dữ liệu](Final_Project/README_VI.md)
+Nhánh `ph` có **Castle Local** trong `Final_Project/`, chạy ở `http://127.0.0.1:8006/`. Bản chính mặc định **SigLIP 2 + BM25**, có thêm **BM25 theo người** khi làm KIS và dùng **Qwen3-VL 4B qua Ollama** để kiểm ảnh hoặc gợi ý đáp án QA. Người thi xác nhận nộp KIS hoặc QA. Web có DRES mock để luyện và lưu thứ hạng từng lượt tìm. [Hướng dẫn dùng trong buổi thi](Final_Project/README_VI.md#kiểm-tra-trước-giờ-thi)
 
 ## 1. Chuẩn bị
 

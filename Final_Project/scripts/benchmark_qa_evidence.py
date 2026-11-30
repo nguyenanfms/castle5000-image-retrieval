@@ -122,14 +122,14 @@ def summarize(rows):
     return output
 
 
-def run(client, service, cases, records, output, generation):
+def run(client, service, cases, records, output, generation, mode="hybrid"):
     rows = []
     for case in cases:
         rankings = []
         for query, filename in zip(case["search"], case["frames"], strict=True):
-            value = client.post("/api/search", json={"query": query, "k": 24, "mode": "hybrid"},
+            value = client.post("/api/search", json={"query": query, "k": 24, "mode": mode},
                                 timeout=120).raise_for_status().json()
-            if value["search_mode"] != "hybrid" or not value["results"]:
+            if value["search_mode"] != mode or not value["results"]:
                 raise ValueError("The local retrieval baseline is unavailable.")
             choices = value["results"]
             rank = next((i for i, result in enumerate(choices, 1) if result["filename"] == filename), None)
@@ -151,7 +151,8 @@ def run(client, service, cases, records, output, generation):
         rows.append({"id": case["id"], "category": case["category"], "event_id": case["event_id"],
                      "question": case["question"], "answers": case["answers"], "evidence": case["evidence"],
                      "retrieval": rankings, "reused_same_single_result": retrieved == frame, "runs": runs})
-        report = {"generation": generation, "model": service.model, "state": "complete" if len(rows) == len(cases) else "running",
+        report = {"generation": generation, "model": service.model, "retrieval_mode": mode,
+                  "state": "complete" if len(rows) == len(cases) else "running",
                   "summary": summarize(rows), "rows": rows}
         atomic_json(output, report)
         print(f"{case['id']} " + " ".join(f"{name}={result['outcome']}" for name, result in runs.items()), flush=True)
@@ -161,6 +162,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8004")
     parser.add_argument("--cases", type=Path, default=Path("evaluation/qa_castle24.jsonl"))
+    parser.add_argument("--mode", choices=("hybrid", "siglip2_hybrid"), default="hybrid")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     url = urlparse(args.url)
@@ -177,7 +179,7 @@ def main():
             raise ValueError("Local app has a different model or index generation.")
         service = AutoAnswer(cfg, provider="ollama", model=OLLAMA_FRAME_MODEL)
         try:
-            run(client, service, cases, records, args.out, generation)
+            run(client, service, cases, records, args.out, generation, args.mode)
         finally:
             service.close()
 

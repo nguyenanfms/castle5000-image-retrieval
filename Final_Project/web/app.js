@@ -18,7 +18,7 @@ async function api(path,body){
  return data;
 }
 function busy(button,yes,label){button.disabled=yes;if(label)button.textContent=label;}
-const searchModeLabels={siglip2_hybrid:'SigLIP 2 + BM25',siglip2:'SigLIP 2',hybrid:'CLIP + BM25',clip:'CLIP'};
+const searchModeLabels={siglip2_hybrid:'SigLIP 2 + BM25',siglip2_people:'SigLIP 2 + BM25 theo người',siglip2:'SigLIP 2',hybrid:'CLIP + BM25',clip:'CLIP'};
 function searchModeLabel(mode){return searchModeLabels[mode]||'CLIP';}
 function renderCards(records){
  state.results=records;$('results').replaceChildren();$('empty').hidden=records.length>0;
@@ -50,6 +50,8 @@ async function search(imageKey=null){
    else if(state.session?.evaluation&&!data.task_logged)messages.push('Log chưa gắn task. Bấm Cập nhật task trước lượt tìm tiếp theo.');
    if(requestedMode.startsWith('siglip2')&&!data.search_mode.startsWith('siglip2'))
     messages.push('SigLIP 2 chưa sẵn sàng. Đã tìm bằng CLIP.');
+   else if(!imageKey&&requestedMode==='siglip2_people'&&data.search_mode!==requestedMode)
+    messages.push('Metadata theo người chưa sẵn sàng. Đang dùng cách tìm hiển thị ở trên.');
   }
   if(query.length>250&&!imageKey)messages.push('Mô tả dài có thể bị encoder cắt bớt. Hãy ưu tiên hành động và đồ vật quan trọng.');
   $('resultsInfo').textContent=`${data.results.length} ảnh · ${data.took_ms} ms${method}${data.search_id?' · Đã lưu log':''}`;
@@ -359,6 +361,7 @@ async function initialize(){
   const modes=$('searchMode');
   const hasSiglip=!!status.siglip2?.available;
   modes.querySelector('[value="siglip2_hybrid"]').disabled=!hasSiglip||!metadata?.available;
+  modes.querySelector('[value="siglip2_people"]').disabled=!hasSiglip||!metadata?.people_available;
   modes.querySelector('[value="siglip2"]').disabled=!hasSiglip;
   modes.querySelector('[value="hybrid"]').disabled=!metadata?.available;
   if(firstLoad||modes.selectedOptions[0]?.disabled)
@@ -366,7 +369,7 @@ async function initialize(){
   const info=metadata?.available?`${metadata.coverage.toLocaleString('vi-VN')} ảnh có mô tả`:
    metadata?.error?'Chưa tải được metadata.':'';
   $('metadataInfo').textContent=[info,status.siglip2?.error?'SigLIP 2 chưa sẵn sàng. Đang dùng CLIP.':''].filter(Boolean).join(' · ');
-  $('metadataInfo').title=[metadata?.error,status.siglip2?.error].filter(Boolean).join(' · ');
+  $('metadataInfo').title=[metadata?.error,metadata?.people_error,status.siglip2?.error].filter(Boolean).join(' · ');
   await refreshSession();
   if(state.session.logged_in){
    await reloadEvaluations();

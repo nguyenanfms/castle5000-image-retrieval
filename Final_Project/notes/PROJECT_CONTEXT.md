@@ -1,10 +1,10 @@
 # Castle Local — DS314
 
-- Thi thử sáng 23/11/2026. Thi chính thức đầu tháng 12; 01/12 chưa xác nhận.
+- Thi thử sáng 23/11/2026. Chuẩn bị vận hành cho buổi thi 01/12/2026 theo lịch người dùng cung cấp.
 - Mục tiêu trước thi thử: baseline ổn định, đủ ảnh, xem khoảnh khắc nhanh, nộp đúng imageID.
 - Root `D:\UIT\DS314\Final_Project`; data/Batch1, Batch2, Batch3 có 5000 JPG tổng cộng. Không đổi tên/di chuyển/sửa ảnh gốc.
 - Venv đã xác minh `D:\UIT\.venvs\ml-gpu\Scripts\python.exe`; Python 3.14.3, torch 2.14.1+cu130, RTX 3050 Laptop 6 GB. CUDA tensor matmul thành công 20/11/2026; kết quả CLIP xem PROGRESS/EXPERIMENTS.
-- FastAPI, web HTML/CSS/JS local, L2 + NumPy exact dot product. Web ưu tiên **SigLIP 2 SO400M/16-384 + BM25** từ bundle partner và dùng text tower CPU. **CLIP ViT-B/32 + BM25** còn trong bộ chọn với chỉ mục cũ. Hai encoder dùng chung metadata, khóa ảnh và bộ lọc. Lựa chọn tìm ảnh cũng áp dụng cho luồng gợi ý tùy chọn.
+- FastAPI, web HTML/CSS/JS local, L2 + NumPy exact dot product. Web 8006 mặc định **SigLIP 2 SO400M/16-384 + BM25** từ bundle partner và dùng text tower CPU. Chọn **SigLIP 2 + BM25 theo người** khi tìm KIS cần phân biệt áo, vị trí hoặc hành động. **CLIP ViT-B/32 + BM25** còn trong bộ chọn với chỉ mục cũ. Hai encoder dùng chung metadata, khóa ảnh và bộ lọc. Lựa chọn tìm ảnh cũng áp dụng cho luồng gợi ý tùy chọn.
 - Cache tại `.cache`, kết quả tại `artifacts`, interpreter/constraints tại `.runtime`, đều trên D.
 - Batch là phân vùng file, không phải day. Frame không phải timestamp/giây đã xác minh. Nhiều ảnh gần giống nên cần xem lớn/neighbors.
 - Có metadata mô tả do partner tạo với 5.000 tên file, trích từ `b317148` vào `.runtime/partner_metadata/b317148` và ghép đủ 4.971 ảnh trong chỉ mục. Dùng bộ này cho tìm kiếm. Quy tắc mã nộp theo PDF `DRES_HuongDan_Castle5000_QA.pdf` là `HH_frame.jpg` → `day1_Kitchen_HH_frame`. Ưu tiên imageID DRES chính thức khi có. Không đổi prefix theo Batch, mã trùng phải chặn nộp.

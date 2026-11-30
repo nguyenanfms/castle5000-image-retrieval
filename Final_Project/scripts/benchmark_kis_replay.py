@@ -196,11 +196,11 @@ def compare_hits(baseline, experiment, ids, draw):
             "lost": [case for case, value in zip(ids, delta, strict=True) if value < 0]}
 
 
-def a2_stats(grids, ids):
+def a2_stats(grids, ids, bases=("clip", "siglip2")):
     result = {}
     draw = np.random.default_rng(SEED).integers(len(ids), size=(DRAWS, len(ids)))
     for size in GRID_SIZES:
-        for base in ("clip", "siglip2"):
+        for base in bases:
             sub = [grid for grid in grids if grid["size"] == size and grid["base"] == base]
             scores = {}
             for method in ("current", "pooled", "quota"):

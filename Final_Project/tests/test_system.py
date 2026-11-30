@@ -250,7 +250,8 @@ class SystemTest(unittest.TestCase):
         idx = self.index()
         self.cfg.siglip2_dir = self.root / "siglip2"
         vectors = {"08_2.jpg": (0, 1), "08_10.jpg": (1, 0), "08_11.jpg": (-1, 0)}
-        idx.metadata_matcher = SimpleNamespace(coverage=3, bonus=lambda query, scores, weight: np.zeros_like(scores))
+        idx.metadata_matcher = SimpleNamespace(coverage=3, bonus=lambda query, scores, weight: np.zeros_like(scores),
+                                                match=lambda query: np.zeros(3, dtype=np.float32))
         siglip = SimpleNamespace(
             device="cpu", encoder=None, generation="siglip2-fixture",
             matrix=np.asarray([vectors[r["filename"]] for r in idx.records], dtype=np.float32),
@@ -273,6 +274,16 @@ class SystemTest(unittest.TestCase):
             journal = self.cfg.artifacts_dir / status["search_log"]
             event = json.loads(journal.read_text(encoding="utf-8").splitlines()[0])
             self.assertEqual((event["search_mode"], event["index_generation"]), ("siglip2_hybrid", "siglip2-fixture"))
+            request = {"query": "a man with a red shirt", "k": 1, "mode": "siglip2_people"}
+            people_fallback = client.post("/api/search", json=request).raise_for_status().json()
+            self.assertEqual(people_fallback["search_mode"], "siglip2_hybrid")
+            actors = np.asarray([8 if r["filename"] == "08_2.jpg" else 0 for r in idx.records], dtype=np.float32)
+            idx.people_matcher = SimpleNamespace(match=lambda query, flat: (flat, actors, actors, []))
+            people = client.post("/api/search", json=request).raise_for_status().json()
+            self.assertEqual(people["search_mode"], "siglip2_people")
+            self.assertEqual(people["results"][0]["filename"], "08_2.jpg")
+            event = json.loads(journal.read_text(encoding="utf-8").splitlines()[-1])
+            self.assertEqual((event["search_mode"], event["index_generation"]), ("siglip2_people", "siglip2-fixture"))
 
     def test_missing_siglip_assets_keep_clip_ready(self):
         idx = self.index()

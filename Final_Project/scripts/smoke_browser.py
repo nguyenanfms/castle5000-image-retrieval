@@ -98,6 +98,10 @@ def main():
         if retrieval_status.get("siglip2", {}).get("available") and retrieval_status["metadata"]["available"]:
             expect(page.locator("#searchMode")).to_have_value("siglip2_hybrid")
             expect(page.locator("#resultsInfo")).to_contain_text("SigLIP 2 + BM25")
+            if retrieval_status["metadata"].get("people_available"):
+                page.locator("#searchMode").select_option("siglip2_people")
+                expect(page.locator("#resultsInfo")).to_contain_text("BM25 theo người", timeout=180000)
+                checks.append("person-aware metadata ranked search is selectable and logged")
             page.locator("#searchMode").select_option("hybrid")
             expect(page.locator("#resultsInfo")).to_contain_text("CLIP + BM25", timeout=180000)
             page.locator("#searchMode").select_option("siglip2_hybrid")

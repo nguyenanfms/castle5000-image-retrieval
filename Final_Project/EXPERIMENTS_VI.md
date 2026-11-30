@@ -399,7 +399,7 @@ Cố định bộ xếp hạng của từng encoder trong mỗi nhóm. Hợp l�
 
 Với CLIP, quota giữ được ca chỉnh camera ở 90 giây nhưng không thêm ca nào từng thấy ảnh đúng. Hợp lịch sử đưa ca chỉnh camera trở lại ở 90 giây và đẩy ca bồn rửa và cặp người cạnh đảo ra. Với SigLIP 2, quota giữ được ca chỉnh camera và điện thoại sát mép ở mốc cuối, tổng số ca từng thấy vẫn là 14. Ở lưới 48 với CLIP, current-only và quota cùng đạt 13/22 qua bốn mốc, cùng 9/22 khi giới hạn tổng 48 ảnh. JSON có thêm lưới 20 ô, số ca xuất hiện lần đầu theo mốc, danh sách ca được/mất và khoảng tin cậy bootstrap 10.000 lần theo ca.
 
-**Quyết định vận hành.** Dùng CLIP + BM25 với kết quả theo gợi ý hiện tại trên web thi. Kết quả replay đo ảnh xuất hiện trong lưới và mô phỏng thứ tự duyệt. Phép thử ghim thủ công, viewport, p95 hiện lưới và xác nhận trên ca mới cần lượt người dùng riêng. Nhãn có sẵn mới bao phủ khoảng 2,7–3,0% ô top 24 qua các mốc theo danh sách cửa sổ đã rà, vì vậy Hit@K tính theo các ảnh hợp lệ đã biết.
+**Quyết định ở lượt đo này.** Khi chạy A ban đầu, web dùng CLIP + BM25 và kết quả theo gợi ý hiện tại. Cấu hình SigLIP 2 được chọn ở lượt đối chứng tiếp theo. Kết quả replay đo ảnh xuất hiện trong lưới và mô phỏng thứ tự duyệt. Phép thử ghim thủ công và hành vi duyệt cần người dùng thật. Nhãn có sẵn bao phủ khoảng 2,7–3,0% ô top 24 qua các mốc theo danh sách cửa sổ đã rà. [Đợt đo mới](#đợt-thực-nghiệm-theo-kế-hoạch-ds314)
 
 ### Chạy lại
 
@@ -433,7 +433,7 @@ Mỗi ô ghi **Hit@24 / Hit@100 / Hit@200** trên 22 ca.
 - **Mở pool.** Ảnh đúng đã gán có trong pool ở 30 giây tăng **15→18/22**, ở 90 giây tăng **16→18/22**. Top 24 giữ nguyên và ở 30 giây top 200 giảm một ca so với dùng pool cố định. Tại 60 giây vẫn thiếu ca ngồi cạnh đảo, người áo tối ở bếp nấu và nhóm cạnh cửa bên phải. Cần xem ảnh trước khi kết luận các ca đó cứu được bằng vùng cắt.
 - **Chi phí.** Xây chỉ mục field trên CPU mất khoảng 2,6 giây. RSS đo quanh bước xây tăng khoảng 6,7 MiB. Scorer có p50/p95 **5,0/30,2 ms** trên 88 lượt, tính riêng phần metadata. Benchmark dùng checkpoint và dữ liệu sẵn có, chi phí API bằng 0.
 
-Kết quả có tín hiệu ở gợi ý sớm. Bản thi tiếp tục dùng CLIP + BM25 hiện tại vì còn cần kiểm chứng trên ca mới và một tập đổi vai, đổi vị trí được rà độc lập. Các phản ví dụ trong test kiểm tra ràng buộc của thuật toán. Độ chính xác của caption và trường vật cầm trên ảnh thật cần bộ nhãn riêng.
+Lượt B này dùng điểm ảnh CLIP. Các phản ví dụ trong test kiểm tra ràng buộc của thuật toán. Đối chứng B với SigLIP 2 và các ca mới nằm ở [đợt đo theo kế hoạch](#đợt-thực-nghiệm-theo-kế-hoạch-ds314).
 
 ```powershell
 $python = 'D:\UIT\.venvs\ml-gpu\Scripts\python.exe'
@@ -743,3 +743,34 @@ $env:OPENBLAS_NUM_THREADS = '1'
 & $pePython -m scripts.benchmark_kis_pe build --model $peModel --batch 24
 & $pePython -m scripts.benchmark_kis_pe replay --model $peModel
 ```
+
+## Đợt thực nghiệm theo kế hoạch DS314
+
+Ngày 30/11/2026, chạy theo `DS314_Castle5000_ke_hoach_thuc_nghiem.md` với 4.971 ảnh chỉ mục, 21 ảnh `test_card` ẩn và 4.950 ảnh đủ điều kiện. Bản chuẩn là SigLIP 2 + BM25, Qwen3-VL 4B local. Replay A trên 22 ca và 88 gợi ý tái lập SHA-256 báo cáo cũ. Kết quả B với CLIP khớp cả 88 lượt, và hạng baseline B trên SigLIP 2 khớp A. Mọi lượt mới chạy local, dùng 0 Gemini.
+
+### A và B trên các ca mới
+
+Chọn 24 ảnh mốc ứng viên với seed 314, tránh khoảng ±120 số hiệu frame của nhãn cũ trong cùng Batch/giờ. Xem ảnh nguồn và các frame lân cận rồi khóa 19 cửa sổ có mô tả đủ rõ. Soạn bốn gợi ý EN cho mỗi ca từ ảnh, cùng mô tả VI, trước khi mở hạng và không dùng caption partner làm câu truy vấn. Các cửa sổ được một người rà và chưa bao phủ mọi ảnh tương đương trong kho. [Nhãn 19 cửa sổ mới](evaluation/kis_new_windows_20261130.jsonl)
+
+| Tập và chế độ | Hit@24 tại 0 / 30 / 60 / 90 giây | Từng vào top 24 | Hit@100 tại 60 giây |
+| --- | --- | ---: | ---: |
+| 22 ca cũ, SigLIP 2 + BM25 | 1 / 8 / 10 / 11 | 14/22 | 16/22 |
+| 22 ca cũ, B theo trường | 1 / 10 / 12 / 12 | 14/22 | 15/22 |
+| 22 ca cũ, B ghép theo người | 1 / 10 / 13 / 12 | 14/22 | 15/22 |
+| 19 ca mới, SigLIP 2 + BM25 | 2 / 1 / 3 / 4 | 5/19 | 8/19 |
+| 19 ca mới, B theo trường | 2 / 4 / 3 / 6 | 8/19 | 8/19 |
+| 19 ca mới, B ghép theo người | 2 / 4 / 4 / 6 | 9/19 | 8/19 |
+
+Trên ca mới, B ghép theo người đưa **5/19** ca vào top 24 đến hết 30 giây so với **2/19** của baseline. Thêm 4 ca và mất 0 ca theo chỉ số từng vào top 24. Bootstrap theo ca cho chênh lệch **+5,3 đến +42,1 điểm phần trăm** trên nhãn cửa sổ này. Ở 90 giây, ảnh hợp lệ xếp trên frame đối chứng đã rà ở **8/12** cặp, baseline **7/12**. Tách điểm vật cầm và mở thêm pool chưa thêm ca từng vào top 24. B ưu tiên cộng điểm cho cùng một người, với p95 phần metadata riêng **16,35 ms** trên 76 gợi ý mới. [Replay B trên 22 ca](artifacts/kis_experiment_plan_20261130/B_siglip.json) · [Replay A/B trên 19 ca mới](artifacts/kis_experiment_plan_20261130/new_confirmation.json)
+
+**A dùng lưới theo gợi ý hiện tại.** Trên lưới 24 ô, quota và baseline đều đạt 12/22 ca trên tập cũ, 3/19 trên tập mới, khi ngân sách là 24 ảnh phân biệt cho cả phiên. Chrome đo 36 lượt trên cổng 8006 với lưới 20/24/48, kích thước viewport 1440×900, 0 lỗi trang. Riêng 12 lượt lưới 24 có thumbnail đầu tiên xuất hiện p95 **546 ms** sau thao tác tìm trong phiên đã nạp. Có 5/12 lượt có ảnh đích trong lưới và trong vùng nhìn, còn 3/12 khi tính ngân sách tích lũy theo quy tắc tự động. Mỗi kích thước dùng nhóm ca riêng. Số này đo trình duyệt và ảnh phân biệt do script đếm. [Đo Chrome](artifacts/kis_experiment_plan_20261130/A_browser.json) · [Replay A](artifacts/kis_experiment_plan_20261130/A/report.json)
+
+### C, QA và cấu hình chọn
+
+**C dùng đối chứng 100 ảnh đã khóa từ pilot cũ**, gồm ảnh đích và ảnh nhiễu. Xác nhận lại ID, tọa độ, SHA của box partner và tái lập hạng Hit@24 cũ bằng các vector CLIP crop đã lưu. Dùng SigLIP 2 toàn ảnh, ở 60 giây cả toàn ảnh, ô chồng lấn và box partner đều đạt **21/22** trong pilot. Riêng ba ca còn thiếu đích trong pool B, SigLIP 2 toàn ảnh đạt **3/3** trong pilot và thêm box đạt **2/3**. Trần truy xuất trên toàn corpus cần đọc từ A/B vì pilot có chủ đích đưa ảnh mốc vào mẫu. Chọn SigLIP 2 toàn ảnh cho app. [Pilot ghép vùng](artifacts/kis_experiment_plan_20261130/C_siglip/report.json)
+
+**QA dùng ảnh bằng chứng do người thi chọn.** Chạy lại đủ 24 câu với SigLIP 2 và Qwen. Trong 16 câu một ảnh có đáp án, Qwen đúng **14**, sai **0**, bỏ qua **2** khi cho đúng ảnh. Dùng top 1 của SigLIP 2, Qwen đúng **8**, sai **3**, bỏ qua **5**. Bốn câu thiếu chứng cứ đều được bỏ qua trong hai luồng một ảnh. Nhận hai ảnh cùng lúc hoặc qua contact sheet bỏ qua **4/4** câu so sánh có đáp án. Hỏi hai câu con đã soạn cho từng ảnh, rồi ghép bằng quy tắc, đúng **3/4** khi chạy lại. Q24 về thứ tự thời gian giữ ở trạng thái thiếu chứng cứ. Bản thử giữ thao tác xem A/B và xác nhận thủ công. [QA 24 câu](artifacts/kis_experiment_plan_20261130/D_qa_siglip.json) · [QA tách từng vế](artifacts/kis_experiment_plan_20261130/D_qa_pair_split.json)
+
+**Chọn B làm tùy chọn trên bản thử 8008**, nhãn **SigLIP 2 + BM25 theo người**. Dùng bộ chấm theo trường và theo người đã đối chứng, với toàn cảnh làm kênh ảnh duy nhất. API thật trên cổng 8008 trả **76/76 danh sách top 24 trùng thứ tự** benchmark và lưu JSONL với mode tương ứng. HTTP nguội **14,95 giây**, p50/p95 sau lần đầu **0,355/0,402 giây**. Bản thi mặc định SigLIP 2 + BM25. Qwen local trả **Xanh dương** cho ảnh laptop QR và Chrome qua **16 mục**, gồm chọn B, mở A/B và nộp QA mock. Có 0 lỗi trang, 0 request ra ngoài localhost và 58 test Python qua. [API B](artifacts/kis_experiment_plan_20261130/B_live_8008.json) · [Chrome bản thử](artifacts/kis_experiment_plan_20261130/B_browser_report.json)
+
+Kho nhãn mở rộng có [240 cửa sổ nháp để rà](artifacts/kis_experiment_plan_20261130/expansion_review_queue.json), lấy từ các khối số hiệu frame, tách khỏi 19 ca đã chấm và 22 ca cũ theo khối có nhãn. Đề nháp dựa vào metadata partner nên cần viết lại từ ảnh và có người rà thứ hai trước khi dùng làm thước đo. Thử ghim và đo người thi thật còn cần lượt người dùng.
