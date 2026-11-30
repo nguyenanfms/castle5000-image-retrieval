@@ -237,6 +237,29 @@ SCENE_MARKER = re.compile(
 SESSION_MARKER = re.compile(r'\b(?:khác\s+nhau|tham\s+gia|cả\s+buổi|toàn\s+bộ|distinct|unique|different\s+people|took\s+part)\b', re.I)
 
 
+QUESTION_CUE = re.compile(
+    r'^\s*(?:hỏi|câu\s+hỏi|có\s+bao\s+nhiêu|bao\s+nhiêu|có\s+mấy|mấy|có\s+(?:ai|người\s+nào)|ai\b|'
+    r'what|how\s+many|how\s+much|who|which|where|is\s+there|are\s+there|does|do|did)\b', re.I)
+SCENE_OPENER = re.compile(r'^\s*(?:(?:trong|ở)\s+(?:bức\s+)?(?:ảnh|hình|khung\s+hình)\s+có|in\s+the\s+(?:image|picture|photo|frame),?)\s+', re.I)
+
+
+def scene_description(question: str) -> str | None:
+    """The scene part of '[description]. [question]?' so image search reads what the KIS tab would be given.
+
+    Sending the whole question made the search planner write a different query than for the same scene typed
+    into the KIS tab, and QA found other frames. None when there is no separate description sentence."""
+    parts = [p for p in re.split(r'(?<=[.!?])\s+', question.strip()) if p.strip()]
+    scene = []
+    for part in parts:
+        if '?' in part or QUESTION_CUE.match(part):
+            break
+        scene.append(part)
+    if not scene or len(scene) == len(parts):
+        return None
+    text = SCENE_OPENER.sub('', ' '.join(scene)).strip()
+    return text[:1].upper() + text[1:] if text else None
+
+
 def scene_scoped_count(plan: Plan, request) -> Plan:
     """'[a described moment], how many people (in total)?' counts the frame showing that moment.
 
@@ -1892,7 +1915,8 @@ class ReasoningQA:
                         elif plan.operation == 'compare' and len(plan.queries) >= 2:
                             kis_descriptions = list(dict.fromkeys(q.strip() for q in plan.queries if q.strip()))[:3]
                         else:
-                            kis_descriptions = [plan.question if history else question]
+                            # The described scene alone, as typed into the KIS tab: same search plan, same frames.
+                            kis_descriptions = [plan.question if history else (scene_description(question) or question)]
                     else:
                         refined = list(dict.fromkeys(q.strip() for q in queries if q.strip()))[:3]
                         kis_descriptions = [

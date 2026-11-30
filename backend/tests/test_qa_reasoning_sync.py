@@ -1085,3 +1085,21 @@ def test_distinct_scope_does_not_override_a_described_scene():
     bare = Plan(question=total.question, question_type='scene_search', subject='person', operation='count_visible',
                 answer_scope='scene', information_needed='n', queries=['people in the kitchen'])
     assert apply_distinct_scope(bare, total).operation == 'count_distinct_people'
+
+
+def test_scene_description_is_what_the_kis_tab_would_be_given():
+    from app.qa_reasoning import scene_description
+    q = ('Một người đàn ông mặc áo thể thao màu xanh dương, đeo camera trên trán, đang cầm một chiếc thớt màu đỏ ở '
+         'đảo bếp. Một người đàn ông mặc áo len sọc ngang đứng quay lưng về phía camera. Hỏi tại thời điểm đó có '
+         'tổng cộng bao nhiêu người trong khung hình')
+    assert scene_description(q) == ('Một người đàn ông mặc áo thể thao màu xanh dương, đeo camera trên trán, đang cầm '
+                                    'một chiếc thớt màu đỏ ở đảo bếp. Một người đàn ông mặc áo len sọc ngang đứng '
+                                    'quay lưng về phía camera.')
+    assert scene_description('Trong ảnh có một người đàn ông mặc áo sơ mi xanh đi ngang qua bếp. '
+                             'Có bao nhiêu người đang ở đó?') == 'Một người đàn ông mặc áo sơ mi xanh đi ngang qua bếp.'
+    assert scene_description('Trong ảnh có một người phụ nữ áo đen. Người phụ nữ đang ôm con gấu bông màu gì?') \
+        == 'Một người phụ nữ áo đen.'
+    assert scene_description('A man opens the fridge. How many people are there?') == 'A man opens the fridge.'
+    # Nothing to split off: the whole question is searched as before.
+    assert scene_description('Có bao nhiêu người tham gia buổi thu dữ liệu này?') is None
+    assert scene_description('Một người đàn ông mở tủ lạnh.') is None
