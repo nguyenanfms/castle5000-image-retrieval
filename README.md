@@ -30,8 +30,10 @@ flowchart TB
         Q1["Question"] --> Q2["LLM plans: type,<br/>scene part, asked part"]
         Q4["LLM reads the frames in order<br/>(DINO boxes for counts)"] --> Q5["First frame confirmed<br/>as the moment"]
         Q5 --> Q6["Answer + evidence"]
-        Q2 -->|"distinct people,<br/>whole session"| R1["People roster:<br/>metadata frames,<br/>LLM compares people"]
-        R1 --> Q6
+        Q2 -->|"distinct people,<br/>whole session"| R1["About 18 frames<br/>picked from metadata"]
+        R1 --> R2["LLM compares people<br/>across the frames"]
+        R2 --> R3["Duplicates checked<br/>on the machine"]
+        R3 -->|"count + boxes"| Q6
     end
     Q2 -->|"calls KIS with<br/>the scene part"| K2
     K6 -->|"frames in<br/>search order"| Q4
@@ -44,23 +46,8 @@ flowchart TB
 
 - **KIS.** The LLM (Gemini) writes an English caption, detail phrases and conditions, cached per query. SigLIP 2 matches the caption blended with the typed words against every frame; metadata text matches are added, one frame per event is kept, and the region index checks the details and conditions. The optional LLM check reads the top frames (4 by default, always the search's top 3): matches move up, rejected frames fold away, and a frame from the same moment as a match shows "≈".
 - **QA about one moment** (count, colour, action, yes or no). Only the scene part goes to KIS, exactly as if typed into the search tab, and QA skips the KIS check because it reads the frames itself. The first frame confirmed as the moment answers the asked part: a count covers everyone of that kind in the frame, and a yes or no question gets yes or no.
-
-### People roster: distinct people in the whole session
-
-```mermaid
-flowchart LR
-    M["Image metadata"] -->|"busiest frame +<br/>outfit coverage"| F["About 18 frames"]
-    F --> L["Gemini lists people<br/>in the busiest frame"]
-    F -->|"each frame vs the busiest"| C["Gemini marks<br/>newcomer candidates"]
-    L --> G["Gemini assigns each<br/>candidate: listed or new"]
-    C --> G
-    G -->|"clothing and gender<br/>checked on the machine"| R["People list<br/>(saved to disk)"]
-    R -->|"re-ID + attributes"| O["Count + boxes,<br/>suspected duplicates flagged"]
-```
-
-This path does not use image search. The list is saved in `runtime-data/qa-people-roster.json`, so the answer stays the same until that file is deleted; it can still be off by a few people, so check the tiles marked "nghi trùng".
-
-**Most people at once.** Q&A reads the 16 frames the metadata marks as busiest and answers "at least N".
+- **Distinct people in the whole session.** This branch does not use KIS. The people list is saved in `runtime-data/qa-people-roster.json`, so the answer stays the same until that file is deleted; it can still be off by a few people, so check the tiles marked "nghi trùng".
+- **Most people at once.** Q&A reads the 16 frames the metadata marks as busiest and answers "at least N".
 
 The [system diagrams](docs/so-do-he-thong/index.html) show the same paths in more detail (in Vietnamese).
 
