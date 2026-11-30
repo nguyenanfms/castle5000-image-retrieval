@@ -2,9 +2,7 @@
 import asyncio
 import json
 import re
-from collections import Counter, OrderedDict
-from functools import lru_cache
-from pathlib import Path
+from collections import OrderedDict
 from unicodedata import normalize
 
 import httpx
@@ -15,7 +13,7 @@ from .query_plan_cache import normalize_query, plan_key
 from .understanding import SEARCH_INSTRUCTIONS
 
 
-PROMPT_VERSION = "castle-search-v15"
+PROMPT_VERSION = "castle-search-v14"
 VIETNAMESE_MARKS = frozenset("đơưảạấầẩẫậắằẳẵặẻẽẹếềểễệỉịỏọốồổỗộớờởỡợủụứừửữựỷỹỵ")
 STRIPE_DIRECTIONS = r"horizontal|vertical|diagonal"
 STRIPE_ORIENTATION = re.compile(rf"\b({STRIPE_DIRECTIONS})(?:ly)?\s+(?:stripes|striped)\b", re.I)
@@ -25,51 +23,6 @@ ORIENTED_GARMENT = re.compile(
 )
 # The caption, region-phrase and condition rules are shared with QA planning (understanding.py).
 INSTRUCTIONS = SEARCH_INSTRUCTIONS
-COLOUR_WORDS = re.compile(
-    r"\b(?:light|dark|bright|pale|navy|black|white|grey|gray|blue|red|green|yellow|orange|pink|purple|brown|"
-    r"beige|cream|tan|maroon|olive|teal|khaki|gold|silver|multicolou?red|and|or)\b|,", re.I)
-
-
-@lru_cache(maxsize=4)
-def corpus_vocabulary(metadata_dir, per_field=30):
-    """The words the image descriptions use for garments, headwear, held items and objects, most frequent first.
-
-    The planner wrote 'blue sports shirt' and 'camera on his forehead' for a frame described as 'blue athletic
-    shirt' and 'head-mounted camera', so the metadata match missed it. Colours are dropped: the user's colour is
-    kept and only the noun phrase is aligned."""
-    path = Path(metadata_dir or "") / "metadata.jsonl"
-    if not metadata_dir or not path.exists():
-        return ""
-    counts = {field: Counter() for field in ("garments", "headwear", "held", "objects")}
-
-    def bare(text):
-        return re.sub(r"\s+", " ", COLOUR_WORDS.sub(" ", str(text or "").lower())).strip(" -")
-
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            try:
-                meta = json.loads(line).get("metadata") or {}
-            except ValueError:
-                continue
-            for person in meta.get("people") or []:
-                for field, value in (("garments", person.get("upper_clothing")), ("garments", person.get("lower_clothing")),
-                                     ("headwear", person.get("headwear"))):
-                    if bare(value):
-                        counts[field][bare(value)] += 1
-                for item in person.get("holding") or []:
-                    if bare(item):
-                        counts["held"][bare(item)] += 1
-            for obj in meta.get("objects") or []:
-                if bare(obj.get("name")):
-                    counts["objects"][bare(obj.get("name"))] += 1
-    parts = [f"{field}: " + ", ".join(word for word, _ in counter.most_common(per_field))
-             for field, counter in counts.items() if counter]
-    if not parts:
-        return ""
-    return ("\nCorpus vocabulary: the image descriptions use these words. When the query describes one of these "
-            "things, write it with these exact words (e.g. a camera worn on the forehead is a 'head-mounted camera'), "
-            "keeping the query's colours, patterns and other details. Never add things the query does not state.\n"
-            + "\n".join(parts))
 
 
 class SearchPlanError(Exception):
@@ -141,7 +94,6 @@ class SearchPlanner:
             if override_key or settings.qa_api_key.strip():
                 headers['Authorization'] = f"Bearer {override_key or settings.qa_api_key.strip()}"
         self.timeout = settings.search_plan_timeout_s
-        self.instructions = INSTRUCTIONS + corpus_vocabulary(getattr(settings, 'image_metadata_dir', None))
         self.cache_size = settings.search_plan_cache_size
         self.cache = OrderedDict()
         self.pending = {}
@@ -194,7 +146,7 @@ class SearchPlanner:
         if self.provider != "gemini":
             return await self._request_plan_openai(query, language)
         payload = {
-            "systemInstruction": {"parts": [{"text": self.instructions}]},
+            "systemInstruction": {"parts": [{"text": INSTRUCTIONS}]},
             "contents": [{"role": "user", "parts": [{"text": json.dumps(
                 {"query": query, "language": language}, ensure_ascii=False,
             )}]}],
@@ -278,7 +230,7 @@ class SearchPlanner:
             "temperature": 0,
             "response_format": {"type": "json_object"},
             "messages": [
-                {"role": "system", "content": self.instructions + "\n" + schema_hint},
+                {"role": "system", "content": INSTRUCTIONS + "\n" + schema_hint},
                 {"role": "user", "content": json.dumps({"query": query, "language": language}, ensure_ascii=False)},
             ],
         }

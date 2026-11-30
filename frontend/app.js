@@ -1281,15 +1281,11 @@
   verifyToggle.addEventListener("change", updateVerification);
   verifyLimit.addEventListener("change", updateVerification);
 
-  // Confirmed matches first; then partial matches, the ones meeting more conditions first (a frame with the
-  // described people and clothes beats one that only shares an object); unchecked keep their search order;
-  // rejected last.
+  // Confirmed matches first; partial and unchecked keep their search order; rejected last.
   function orderByVerification(rows) {
-    const rank = (row) => ({ yes: 0, partial: 1, no: 3 })[row.verify?.match] ?? 2;
-    const met = (row) => (row.verify?.requirements || []).filter((check) => check.status === "met").length;
+    const rank = (row) => ({ yes: 0, no: 2 })[row.verify?.match] ?? 1;
     return rows.map((row, index) => ({ row, index }))
-      .sort((a, b) => rank(a.row) - rank(b.row)
-        || (rank(a.row) === 1 ? met(b.row) - met(a.row) : 0) || a.index - b.index)
+      .sort((a, b) => rank(a.row) - rank(b.row) || a.index - b.index)
       .map(({ row }) => row);
   }
 
