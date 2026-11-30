@@ -11,57 +11,41 @@ Search 5,000 kitchen images by describing a scene, or ask a question about what 
 
 The team uses SigLIP 2 for image retrieval in both KIS and Q&A. The [search history](docs/SEARCH_HISTORY.md) records the query and ranked image IDs for evaluation after the competition.
 
-The whole system on one page. Shared parts appear once: both tabs go through the same text understanding, image search, frame reading and DRES submission.
+One diagram for the whole system. KIS turns the query into conditions and ranks frames; QA calls KIS with the scene part of the question and reasons over the frames KIS returns.
 
 ```mermaid
-flowchart LR
-    U1["Search tab:<br/>description"] --> G1
-    U2["Q&A tab:<br/>question"] --> G1
-    G1["Gemini reads the text<br/>(cached)"] -->|"scene description"| S
-    G1 -->|"distinct people,<br/>whole session"| R
-    D[("Frames, indexes,<br/>metadata")] -.->|"read"| S
-    D -.->|"read"| R
-    S["Image search on the machine:<br/>SigLIP 2 + metadata + regions"] -->|"ranked frames"| K["KIS results"]
-    S -->|"frames in search order"| G2["Gemini looks at the frames<br/>(DINO boxes for counts)"]
-    G2 -->|"reorders the top (optional)"| K
-    G2 -->|"first confirmed frame"| A["Q&A answer + evidence"]
-    R["People roster:<br/>Gemini compares people,<br/>duplicates checked on the machine"] -->|"count"| A
-    K -->|"submit a frame"| X["DRES"]
-    A -->|"submit a short answer"| X
+flowchart TB
+    subgraph KIS["KIS · image search"]
+        direction LR
+        K1["Query<br/>(VI or EN)"] --> K2["LLM reads the query:<br/>caption, details, conditions"]
+        K2 --> K3["SigLIP 2 vector:<br/>caption + typed words"]
+        K3 --> K4["Score all frames<br/>+ metadata match,<br/>one per event"]
+        K4 --> K5["Region check of<br/>details and conditions"]
+        K5 --> K6["Ranked frames<br/>(top 50)"]
+        K6 -->|"top frames"| K7["LLM checks frames:<br/>match, partial, reject"]
+        K7 --> K8["Results,<br/>matches first"]
+    end
+    subgraph QA["QA · question answering"]
+        direction LR
+        Q1["Question"] --> Q2["LLM plans: type,<br/>scene part, asked part"]
+        Q4["LLM reads the frames in order<br/>(DINO boxes for counts)"] --> Q5["First frame confirmed<br/>as the moment"]
+        Q5 --> Q6["Answer + evidence"]
+        Q2 -->|"distinct people,<br/>whole session"| R1["People roster:<br/>metadata frames,<br/>LLM compares people"]
+        R1 --> Q6
+    end
+    Q2 -->|"calls KIS with<br/>the scene part"| K2
+    K6 -->|"frames in<br/>search order"| Q4
+    Q2 -.->|"asked part"| Q4
+    D[("Frames, indexes,<br/>metadata")] -.-> K4
+    D -.-> R1
+    K8 -->|"submit a frame"| X["DRES"]
+    Q6 -->|"submit a short answer"| X
 ```
 
-A Q&A question about one moment uses image search exactly as the search tab does, then Gemini reads those frames as evidence; only the whole-session people count takes its own path. The sections below show each path in detail.
+- **KIS.** The LLM (Gemini) writes an English caption, detail phrases and conditions, cached per query. SigLIP 2 matches the caption blended with the typed words against every frame; metadata text matches are added, one frame per event is kept, and the region index checks the details and conditions. The optional LLM check reads the top frames (4 by default, always the search's top 3): matches move up, rejected frames fold away, and a frame from the same moment as a match shows "≈".
+- **QA about one moment** (count, colour, action, yes or no). Only the scene part goes to KIS, exactly as if typed into the search tab, and QA skips the KIS check because it reads the frames itself. The first frame confirmed as the moment answers the asked part: a count covers everyone of that kind in the frame, and a yes or no question gets yes or no.
 
-### 1 · Image search (KIS)
-
-```mermaid
-flowchart LR
-    A["Description<br/>VI or EN"] -->|"Gemini, cached"| B["English caption,<br/>details, conditions"]
-    B --> C["SigLIP 2 query:<br/>caption + 0.5 × typed words"]
-    C -->|"all 5,000 frames"| D["Score + metadata match,<br/>one frame per event"]
-    D --> E["Region check<br/>of the details"]
-    E --> F["Top 50"]
-    F -->|"top 3 + metadata picks"| G["Gemini check<br/>(optional)"]
-    G -->|"match ↑ · reject hidden<br/>same moment ≈"| H["Order shown"]
-```
-
-Ranking runs on the machine in a few seconds. The Gemini check reads the number of top frames set in the tab (4 by default) and only reorders them: matches move up, rejected frames fold away, and a frame from the same moment as a match shows "≈".
-
-### 2 · Q&A about one moment (count, colour, action, yes or no)
-
-```mermaid
-flowchart LR
-    Q["Question"] -->|"scene part"| D["Description"]
-    Q -->|"asked part"| W["What is asked"]
-    D -->|"same as the search tab"| S["1 · Image search"]
-    S -->|"frames in search order"| R["Gemini reads frames;<br/>DINO boxes for counts"]
-    W --> R
-    R -->|"first frame confirmed<br/>as the moment"| A["Answer + evidence frame<br/>+ boxes"]
-```
-
-The description only picks the frame; the asked part is answered on it. A count covers everyone of that kind in the frame, not only the described person, and a yes or no question gets yes or no.
-
-### 3 · Distinct people in the whole session
+### People roster: distinct people in the whole session
 
 ```mermaid
 flowchart LR
