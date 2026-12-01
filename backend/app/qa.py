@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .config import Settings
-from .metadata import MetadataStore
+from .image_metadata import MetadataStore
 from .qa_client import (
     BaseQAClient,
     ModelOutput,
@@ -161,7 +161,7 @@ def compute_corpus_fingerprint(settings: Settings, search_engine: SearchEngine) 
     """Compute a content-aware fingerprint over corpus IDs, FAISS index stats, and metadata file."""
     hasher = hashlib.sha256()
     hasher.update(json.dumps(search_engine.vector_index.ids, separators=(",", ":")).encode("utf-8"))
-    for path in (settings.index_path, settings.metadata_path):
+    for path in (settings.index_path, settings.image_metadata_dir / 'metadata.jsonl'):
         try:
             st = path.stat()
             hasher.update(f"{path.name}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
@@ -190,6 +190,8 @@ class QAService:
         self.search_engine = search_engine
         from .qa_reasoning import ReasoningQA
         self.reasoning = ReasoningQA(self)
+        if metadata_store is None:
+            metadata_store = getattr(search_engine, 'image_metadata', None)
         self.metadata_store = metadata_store
         self.client = client if client is not None else create_qa_client(settings)
         self.evidence_loader = (

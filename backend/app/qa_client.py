@@ -440,7 +440,7 @@ class GeminiQAClient(BaseQAClient):
         max_tokens: int | None = None,
     ) -> dict[str, Any]:
         if not self.is_ready():
-            raise QAUnavailableError("Chưa cấu hình QA_API_KEY hoặc QA_MODEL cho Gemini")
+            raise QAUnavailableError("Chưa cấu hình GEMINI_API_KEYS hoặc QA_MODEL cho Gemini")
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise QATimeoutError()
@@ -626,7 +626,7 @@ def create_qa_client(settings: Settings) -> BaseQAClient:
             model=settings.qa_model,
             base_url=settings.qa_base_url or "https://generativelanguage.googleapis.com/v1beta",
             max_output_tokens=settings.qa_max_output_tokens,
-            backup_api_key=settings.qa_backup_keys,
+            backup_api_key=settings.gemini_keys,
         )
     if provider == "ollama":
         return OpenAICompatibleQAClient(

@@ -51,11 +51,13 @@ flowchart TB
 
 The [system diagrams](docs/so-do-he-thong/index.html) show the same paths in more detail (in Vietnamese).
 
-## Run locally
+## Set up and run
 
-Install 64-bit Python 3.13, Git, and Git LFS. Allow about 20 GB of free disk space for the extracted data, model weights, and Python environment. CPU inference is supported. The first run needs internet access to install dependencies and fetch model weights.
+### 1. Requirements
 
-### 1. Clone and fetch the data
+64-bit Python 3.13, Git and Git LFS. About 20 GB of free disk space for the data, model weights and Python environment. A GPU is not needed. The first run needs internet access to install dependencies and download model weights.
+
+### 2. Clone and fetch the data
 
 **Windows (PowerShell)**
 
@@ -79,9 +81,22 @@ git lfs pull --include="runtime/castle5000-media.zip,runtime/castle5000-siglip2.
 git lfs ls-files --size
 ```
 
-The two archives total about 2.1 GB. In the Git LFS listing, an asterisk next to each of these two files means it is available locally.
+The two archives total about 2.1 GB. An asterisk next to each of them in the Git LFS listing means it is available locally.
 
-### 2. Start the app
+### 3. Add your Gemini keys
+
+The launcher creates `.env` from [`.env.example`](.env.example) on the first run; you can also copy it yourself. Put your [Google AI Studio keys](https://aistudio.google.com/apikey) in one array, which Q&A and the search planner share:
+
+```dotenv
+QA_ENABLED=true
+GEMINI_API_KEYS=["key_1","key_2","key_3"]
+```
+
+The first key is used first; when it hits a quota, is overloaded or returns 401, the app moves to the next one. To add a key, add one more item to the array (one key per Google Cloud project spreads the quota). `SEARCH_PLAN_API_KEY` is optional and gives image search its own key, tried before the array.
+
+Keys stay in your local `.env`, which Git ignores, and the browser never sees them. Without keys, image search still works on SigLIP 2 alone.
+
+### 4. Start the app (demo DRES)
 
 **Windows (PowerShell)**
 
@@ -95,25 +110,39 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 sh start.sh
 ```
 
-The launcher creates `.venv` and `.env` if needed, installs dependencies, and extracts the data into `runtime-data/`. The first run also downloads SigLIP 2 (about 4.3 GB) and Grounding DINO (about 660 MB) into `.cache/huggingface/`.
+The launcher creates `.venv`, installs the requirements, extracts the archives into `runtime-data/` and starts a mock DRES on port 8090. The first run also downloads SigLIP 2 (about 4.3 GB) and Grounding DINO (about 660 MB) into `.cache/huggingface/`; later runs start in a minute or two.
 
-Wait for the terminal to print the app URL. Open the [search page](http://127.0.0.1:8000/search-v2/), select **Demo**, and sign in with `student` as both the username and password. The [health endpoint](http://127.0.0.1:8000/health) should show `images: 5000` and `region_ready: true`. Press Ctrl+C in the terminal to stop the app.
+When the terminal prints the app URL, open the [search page](http://127.0.0.1:8000/search-v2/), choose **Demo** and sign in with `student` / `student`. The [health endpoint](http://127.0.0.1:8000/health) should show `images: 5000` and `region_ready: true`. Press Ctrl+C in the terminal to stop.
 
-### 3. Enable Gemini for Q&A and image verification
+| Option | Use |
+| --- | --- |
+| `--port 8005 --dres-port 8095` | Ports 8000 or 8090 are already in use |
+| `--prepare` | Extract the data into `runtime-data/` and exit without starting the app |
 
-Set these values in `.env` and restart the app. You can use the same [Google AI Studio key](https://aistudio.google.com/apikey) for both fields.
+### 5. Run against the competition DRES
+
+Set these values in `.env` (the evaluation ID can stay empty: you pick the Run ID after signing in):
 
 ```dotenv
-QA_ENABLED=true
-QA_API_KEY=your_gemini_api_key
-SEARCH_PLAN_API_KEY=your_gemini_api_key
+DRES_BASE_URL=https://your-dres-host       # without /api/v2
+SESSION_SECRET=any_long_random_string
+QA_LOCAL_MODE=false
+DRES_DEMO_ENABLED=false                    # optional: hide the Demo choice at sign-in
 ```
 
-The [environment template](.env.example) lists the model settings and options for search, detection, and Q&A. Keep API keys in your local `.env`. Extra keys (`QA_API_KEY_BACKUP`, `QA_API_KEY_BACKUP1` to `QA_API_KEY_BACKUP9`, `SEARCH_PLAN_API_KEY_BACKUP`) spread calls over several projects; the app moves to the next key when one hits a quota or returns 401.
+Then start with `--real-dres`, which skips the mock DRES:
 
-To run on another machine, copy the key lines from your `.env` into the new machine's `.env`. The app never shows keys in the browser.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1 --real-dres
+```
 
-### 4. Choose the model (optional)
+```sh
+sh start.sh --real-dres
+```
+
+Open the search page, choose **DRES**, sign in with the account the organizers gave you and select the Run ID.
+
+### 6. Choose the model (optional)
 
 **Cấu hình LLM** in the header sets the provider and model for KIS and QA separately: Gemini API, a local Ollama, or any OpenAI-compatible server. **Kiểm tra khởi tạo** sends one test request before you save. The choice is stored in `runtime-data/llm-ui-config.json`, never in `.env`.
 
@@ -159,14 +188,14 @@ When you have already found the frame in the search tab, open it and use **Hỏi
 
 ## Submit answers to DRES
 
-The launcher starts a mock DRES server on port 8090 by default. Use the demo Run ID for the task you want to try.
+With the demo DRES (step 4), use the demo Run ID for the task you want to try:
 
 | Task | Demo Run ID | Submission |
 | --- | --- | --- |
 | KIS | `00000000-0000-4000-8000-000000005000` | Submit a selected frame. DRES returns its status. |
 | QA | `00000000-0000-4000-8000-000000005001` | Review and submit a short text answer. The competition uses manual grading for QA. |
 
-For a real DRES instance, set `DRES_BASE_URL`, `DRES_EVALUATION_ID`, and `SESSION_SECRET` in `.env`. Add `--real-dres` to the startup command and sign in with the account supplied by the organizers.
+For the competition server, see step 5.
 
 ## Data and code
 
@@ -176,6 +205,7 @@ For a real DRES instance, set `DRES_BASE_URL`, `DRES_EVALUATION_ID`, and `SESSIO
 | [`backend/app/`](backend/app/) | FastAPI routes, retrieval, QA, and the DRES client |
 | [`runtime/castle5000-media.zip`](runtime/castle5000-media.zip) | 5,000 images and their thumbnails |
 | [`runtime/castle5000-siglip2.zip`](runtime/castle5000-siglip2.zip) | Whole-image FAISS index, SigLIP 2 region index, and precomputed image descriptions |
+| `runtime-data/` | What the app reads, extracted from the two archives: `images/`, `thumbs/`, `index.faiss`, `regions-siglip2/`, and the image metadata in one file, `image-metadata/metadata.jsonl` |
 | [`tools/start_local.py`](tools/start_local.py) | Local startup and archive extraction. Pass `--prepare` to extract the data without starting the app. |
 | [`tools/package_release.py`](tools/package_release.py) | Rebuilds runtime archives from prepared data |
 
@@ -189,7 +219,8 @@ The legacy release uses CLIP ViT-B/32 and RegionCLIP. The launcher uses it when 
 | Port 8000 or 8090 is already in use | Add `--port 8005 --dres-port 8095` to the launcher command and open the URL printed in the terminal. |
 | The region index is unavailable | Check the launcher output and confirm both archives downloaded and extracted. |
 | Gemini returns 429 or 503 | Check quota or service availability, or add backup keys. You can keep searching with manual conditions while Gemini is unavailable. |
-| A Gemini key returns 401 | The key is invalid or revoked. Replace it in `.env`; the app already skips to the next key. |
+| A Gemini key returns 401 | The key is invalid or revoked. Replace it in `GEMINI_API_KEYS`; the app already skips to the next key. |
+| `.env` fails to load with a parsing error | `GEMINI_API_KEYS` must be a JSON array with double quotes, `["a","b"]`, on one line. |
 | An answer looks stale after a code change | Clear the cache that holds it (see Cost and caching). |
 
 ## Credits

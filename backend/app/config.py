@@ -1,9 +1,10 @@
+import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -23,7 +24,6 @@ class Settings(BaseSettings):
     ids_path: Path = REPO_ROOT / "data" / "ids.json"
     images_dir: Path = REPO_ROOT / "data" / "images"
     thumbs_dir: Path = REPO_ROOT / "data" / "thumbs"
-    metadata_path: Path = REPO_ROOT / "data" / "metadata.csv"
 
     region_index_dir: Path = REPO_ROOT / "data" / "regions"
     search_detections_path: Path = REPO_ROOT / "data" / "search-detections.json"
@@ -90,8 +90,8 @@ class Settings(BaseSettings):
     qa_people_dedupe: bool = True
     # Image-reading calls run at the same time within one QA round (1 = one after another).
     qa_parallel_reads: int = Field(default=2, ge=1, le=4)
+    # Optional: a separate Gemini key for KIS only; empty = the GEMINI_API_KEYS list.
     search_plan_api_key: str = ""
-    search_plan_api_key_backup: str = ""
     search_plan_model: str = "gemini-3.5-flash-lite"
     search_plan_timeout_s: float = Field(default=20.0, gt=0)
     search_plan_cache_size: int = Field(default=128, ge=1)
@@ -138,19 +138,11 @@ class Settings(BaseSettings):
     qa_max_crops: int = 2
     qa_provider: str = "openai_compatible"
     qa_base_url: str = ""
+    # Key for QA_PROVIDER=openai_compatible. With gemini it defaults to the first GEMINI_API_KEYS entry.
     qa_api_key: str = ""
-    # Optional extra Gemini keys (same model), tried in order when the active one is rate limited,
-    # out of quota or overloaded.
-    qa_api_key_backup: str = ""
-    qa_api_key_backup1: str = ""
-    qa_api_key_backup2: str = ""
-    qa_api_key_backup3: str = ""
-    qa_api_key_backup4: str = ""
-    qa_api_key_backup5: str = ""
-    qa_api_key_backup6: str = ""
-    qa_api_key_backup7: str = ""
-    qa_api_key_backup8: str = ""
-    qa_api_key_backup9: str = ""
+    # Gemini keys shared by QA and KIS, one per project: GEMINI_API_KEYS=["key1","key2"]. The first is used,
+    # the next ones take over in order when a key is rate limited, out of quota, overloaded or rejected.
+    gemini_api_keys: Annotated[list[str], NoDecode] = []
     qa_model: str = ""
     # Independent local settings let QA_PROVIDER switch without changing Gemini credentials.
     qa_ollama_base_url: str = "http://127.0.0.1:11434/v1"
@@ -158,13 +150,25 @@ class Settings(BaseSettings):
     qa_prompt_version: str = "qa-v1"
     qa_policy_version: str = "policy-v1"
 
+    @field_validator('gemini_api_keys', mode='before')
+    @classmethod
+    def _parse_gemini_keys(cls, value):
+        """Accept a JSON array (["a","b"]), a comma list (a,b) or an empty value."""
+        if isinstance(value, str):
+            value = value.strip()
+            value = json.loads(value) if value.startswith('[') else value.split(',')
+        return value
+
+    @model_validator(mode='after')
+    def _default_qa_key(self):
+        if self.qa_provider.strip().lower() == 'gemini' and not self.qa_api_key.strip() and self.gemini_keys:
+            self.qa_api_key = self.gemini_keys[0]
+        return self
+
     @property
-    def qa_backup_keys(self) -> list[str]:
-        """Non-empty QA backup keys in order, without duplicates."""
-        keys = [self.qa_api_key_backup, self.qa_api_key_backup1, self.qa_api_key_backup2, self.qa_api_key_backup3,
-                self.qa_api_key_backup4, self.qa_api_key_backup5, self.qa_api_key_backup6,
-                self.qa_api_key_backup7, self.qa_api_key_backup8, self.qa_api_key_backup9]
-        return [k for k in dict.fromkeys(k.strip() for k in keys) if k]
+    def gemini_keys(self) -> list[str]:
+        """Non-empty Gemini keys in order, without duplicates."""
+        return [k for k in dict.fromkeys(str(k).strip() for k in self.gemini_api_keys) if k]
 
     @property
     def using_default_secret(self) -> bool:

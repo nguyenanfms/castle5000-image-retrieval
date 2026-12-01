@@ -10,7 +10,7 @@ from typing import Callable
 
 from PIL import Image, ImageOps
 
-from .metadata import ImageMetadata, MetadataStore
+from .image_metadata import MetadataStore
 from .regions import iou
 from .schemas import QAEVidenceSource
 
@@ -120,23 +120,18 @@ class EvidenceLoader:
         return buf.getvalue()
 
     def _extract_verified_metadata(self, image_id: str, question: str) -> tuple[str | None, dict[str, str] | None]:
-        """Return strictly provenance metadata (day, hour, owner, frame) ONLY when the question asks for it.
+        """Return strictly provenance metadata (hour, clock, frame) ONLY when the question asks for it.
 
-        Detector-generated fields (description, classes, class_count) are never exposed to the VLM prompt
-        to avoid benchmark leakage or treating detector guesses as ground truth.
+        It comes from the frame name; VLM-written fields (caption, people, objects) are never exposed here
+        to avoid benchmark leakage or treating model guesses as ground truth.
         """
         if not self._metadata_store or not is_metadata_question(question):
             return None, None
-        meta: ImageMetadata | None = self._metadata_store.get(image_id)
-        if meta is None:
+        when = self._metadata_store.time(image_id)
+        if when is None:
             return None, None
-        verified = {
-            "owner": str(meta.owner),
-            "day": str(meta.day),
-            "hour": str(meta.hour),
-            "frame": str(meta.frame),
-        }
-        text = f"provenance_metadata(owner={meta.owner}, day={meta.day}, hour={meta.hour}, frame={meta.frame})"
+        verified = {"hour": str(when["hour"]), "clock": when["clock"], "frame": image_id}
+        text = f"provenance_metadata(hour={when['hour']}, clock={when['clock']}, frame={image_id})"
         return text, verified
 
     def load_for_image(

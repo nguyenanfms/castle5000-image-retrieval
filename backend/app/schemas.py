@@ -184,13 +184,10 @@ class SubmitResponse(BaseModel):
 
 
 class ImageMetadataResponse(BaseModel):
-    owner: str
-    day: str
-    hour: str
-    frame: str
-    classes: list[str]
-    class_count: dict[str, int]
-    description: str
+    """One line of image-metadata/metadata.jsonl."""
+    image_id: str
+    time: dict | None = None
+    metadata: dict
 
 
 class TaskResponse(BaseModel):
