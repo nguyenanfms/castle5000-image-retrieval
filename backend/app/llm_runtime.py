@@ -63,7 +63,7 @@ def _build_qa_client(settings, provider: str, model: str, base_url: str, api_key
             model=model,
             base_url=base_url or DEFAULT_GEMINI_URL,
             max_output_tokens=settings.qa_max_output_tokens,
-            backup_api_key=settings.qa_backup_keys,
+            backup_api_key=settings.gemini_keys,
         )
     return OpenAICompatibleQAClient(
         base_url=base_url or (settings.qa_ollama_base_url if provider == "ollama" else settings.qa_base_url),
@@ -98,7 +98,7 @@ def _view_from_app(app, settings) -> dict:
         qa_provider = _clean_provider(settings.qa_provider, "gemini")
         qa_model = _default_model("qa", qa_provider, settings)
         qa_base = _default_base_url(qa_provider, settings)
-        qa_keys = [settings.qa_api_key, *settings.qa_backup_keys] if qa_provider == "gemini" else []
+        qa_keys = [k for k in dict.fromkeys([settings.qa_api_key, *settings.gemini_keys]) if k] if qa_provider == "gemini" else []
 
     return {
         "kis": {

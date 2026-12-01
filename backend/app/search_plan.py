@@ -81,12 +81,10 @@ class SearchPlanner:
             self.provider = 'gemini'
         gemini_qa = settings.qa_provider == 'gemini'
         override_key = (api_key or '').strip()
-        self.key = override_key or settings.search_plan_api_key.strip() or (settings.qa_api_key.strip() if gemini_qa else '')
-        own_backup = getattr(settings, 'search_plan_api_key_backup', '').strip()
-        backups = (getattr(settings, 'qa_backup_keys', None)
-                   or [getattr(settings, 'qa_api_key_backup', '').strip()]) if gemini_qa else []
+        gemini_keys = list(getattr(settings, 'gemini_keys', []))
         qa_primary = settings.qa_api_key.strip() if gemini_qa else ''
-        self.keys = [k for k in dict.fromkeys([override_key, self.key, own_backup, qa_primary, *backups]) if k]
+        self.key = override_key or settings.search_plan_api_key.strip() or qa_primary or next(iter(gemini_keys), '')
+        self.keys = [k for k in dict.fromkeys([override_key, self.key, qa_primary, *gemini_keys]) if k]
         self.rejected_keys: set[int] = set()
         default_model = (settings.qa_ollama_model if self.provider == 'ollama' else settings.search_plan_model).strip()
         self.model = (model or default_model).strip()

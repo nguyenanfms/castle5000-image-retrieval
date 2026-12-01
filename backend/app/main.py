@@ -22,7 +22,6 @@ from .llm_runtime import (apply_llm_config, find_local_models, get_llm_config_vi
 from .config import get_settings
 from .dres_client import DresClient
 from .gateway import DresGateway, GatewayError
-from .metadata import MetadataStore
 from .qa import QAError, QAService
 from .ratelimit import RateLimiter
 from .schemas import (
@@ -97,7 +96,6 @@ async def lifespan(app: FastAPI):
     # Load Grounding DINO in the background; /health does not wait for it.
     app.state.detector_warmup = (asyncio.create_task(asyncio.to_thread(detector.warmup))
                                  if hasattr(detector, 'warmup') else None)
-    app.state.metadata_store = MetadataStore(settings.metadata_path)
     app.state.dres_client = DresClient(settings)
     app.state.demo_dres_client = None
     if settings.dres_demo_enabled:
@@ -117,9 +115,7 @@ async def lifespan(app: FastAPI):
     app.state.submit_limiter = RateLimiter(settings.rate_limit_per_min)
     app.state.qa_limiter = RateLimiter(settings.qa_rate_limit_per_min)
     try:
-        app.state.qa_service = QAService(
-            settings, app.state.search_engine, app.state.metadata_store
-        )
+        app.state.qa_service = QAService(settings, app.state.search_engine)
     except Exception as exc:
         logger.warning("QAService failed to initialize and is unavailable: %s", exc)
         app.state.qa_service = None
@@ -579,19 +575,11 @@ async def get_metadata(image_id: str, request: Request):
     engine: SearchEngine = request.app.state.search_engine
     if not engine.has_id(image_id):
         raise HTTPException(404, {"code": "not_found", "message": "Không có ảnh này"})
-    store: MetadataStore = request.app.state.metadata_store
-    meta = store.get(image_id)
+    store = getattr(engine, 'image_metadata', None)
+    meta = store.get(image_id) if store is not None else None
     if meta is None:
         raise HTTPException(404, {"code": "no_metadata", "message": "Không có metadata cho ảnh này"})
-    return ImageMetadataResponse(
-        owner=meta.owner,
-        day=meta.day,
-        hour=meta.hour,
-        frame=meta.frame,
-        classes=meta.classes,
-        class_count=meta.class_count,
-        description=meta.description,
-    )
+    return ImageMetadataResponse(image_id=image_id, time=store.time(image_id), metadata=meta.model_dump())
 
 
 @app.get('/api/regions/{image_id}')
