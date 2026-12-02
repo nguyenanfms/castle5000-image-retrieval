@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const state = {selected:null, results:[], session:null, status:null, searchSerial:0, imageSerial:0,
  task:null, taskError:'', taskLoading:false, selecting:false, submitting:false,
  autoSerial:0, autoToggling:false, qaSuggested:'', frameReviewSerial:0, frameReviewBusy:false,
- frameReviewAnswer:'', frameReviewDefault:'', comparison:{A:null,B:null}};
+ frameReviewAnswer:'', frameReviewDefault:'', comparison:{A:null,B:null}, rerankSearch:null, rerankBusy:false};
 let toastTimer;
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,6000);}
 function notice(message){$('notice').textContent=message;$('notice').hidden=!message;}
@@ -28,20 +28,55 @@ function renderCards(records){
   const body=document.createElement('div');body.className='card-body';
   const text=document.createElement('span');text.className='filename';text.textContent=record.filename;
   const meta=document.createElement('small');meta.textContent=`${record.batch} · ${record.hour===null?'?':String(record.hour).padStart(2,'0')}h`;text.append(meta);body.append(text);
-  if(record.score!==null){const score=document.createElement('span');score.className='score';score.textContent=record.score.toFixed(3);body.append(score);}
+  if(record.qwen){
+   const score=document.createElement('span');score.className='score';
+   const yes=record.qwen.checks.filter(check=>check==='yes').length;
+   score.textContent=record.qwen.checks.includes('no')?'Qwen · Lệch':`Qwen · ${yes}/${record.qwen.checks.length}`;
+   score.title=`Hạng trước khi xếp lại ${record.qwen.before}`;body.append(score);
+  }else if(record.score!==null){const score=document.createElement('span');score.className='score';score.textContent=record.score.toFixed(3);body.append(score);}
   button.append(img,body);button.addEventListener('click',()=>openImage(record));$('results').append(button);
  });
 }
+function currentRerank(search){
+ return search&&search===state.rerankSearch&&search.query.trim()===$('query').value.trim()&&search.task_ref===(state.task?.ref??null);
+}
+function updateRerankControls(){
+ $('rerankControls').hidden=!state.status?.qwen_rerank||!currentRerank(state.rerankSearch);
+ $('rerankDepth').disabled=state.rerankBusy;
+ busy($('rerankButton'),state.rerankBusy,state.rerankBusy?'Đang kiểm ảnh…':'Xếp lại bằng Qwen');
+}
+async function rerank(){
+ const search=state.rerankSearch;
+ if(!currentRerank(search)||state.rerankBusy)return;
+ const depth=Number($('rerankDepth').value);
+ state.rerankBusy=true;updateRerankControls();
+ $('rerankStatus').textContent='Đang đối chiếu mô tả. Bạn vẫn có thể mở ảnh trong lưới.';
+ try{
+  const data=await api('/api/search/rerank',{...search,depth});
+  if(!currentRerank(search))return;
+  renderCards(data.results);
+  $('rerankStatus').textContent=`Qwen đã kiểm ${data.rerank.depth} ảnh · ${(data.took_ms/1000).toFixed(1)} giây${data.search_id?' · Đã lưu log':' · Chưa ghi được log'}`;
+ }catch(error){
+  if(currentRerank(search))$('rerankStatus').textContent=error.message;
+ }finally{
+  state.rerankBusy=false;updateRerankControls();
+ }
+}
 async function search(imageKey=null){
  const serial=++state.searchSerial;busy($('searchButton'),true,'Đang tìm…');
+ state.rerankSearch=null;$('rerankStatus').textContent='';updateRerankControls();
  $('resultsInfo').textContent='Lần tìm đầu có thể lâu hơn vì cần nạp model vào RAM/GPU.';
  try{
   const query=$('query').value;
   const requestedMode=$('searchMode').value;
-  const data=await api('/api/search',{query,k:Number($('limit').value),batch:$('batch').value,
+  const parameters={query,k:Number($('limit').value),batch:$('batch').value,
    hour:$('hour').value===''?null:Number($('hour').value),image_key:imageKey,mode:requestedMode,
-   task_ref:state.task?.ref??null});
+   task_ref:state.task?.ref??null};
+  const data=await api('/api/search',parameters);
   if(serial!==state.searchSerial)return;renderCards(data.results);
+  if(query.trim()&&!imageKey&&data.results.length){
+   state.rerankSearch={...parameters,parent_search_id:data.search_id};updateRerankControls();
+  }
   $('resultsTitle').textContent=imageKey?'Ảnh tương tự':$('query').value.trim()?'Kết quả tìm kiếm':'Duyệt theo thứ tự frame';
   const method=query.trim()&&!imageKey?` · ${searchModeLabel(data.search_mode)}`:'';
   const messages=[];
@@ -228,6 +263,7 @@ function setTask(task){
  }
  state.task=task;
  state.taskError='';
+ updateRerankControls();
 }
 function resetAutoPreview(message=''){
  state.autoSerial++;
@@ -279,6 +315,7 @@ async function runAuto(event){
   if(!stillCurrent())return;
   const data=await api('/api/dres/auto/prepare',{hint,task_ref:expected,mode:$('searchMode').value});
   if(!stillCurrent())return;
+  state.rerankSearch=null;updateRerankControls();
   renderCards(data.results);
   $('resultsTitle').textContent='Ảnh ứng viên';
   $('resultsInfo').textContent=`${data.query} · ${searchModeLabel(data.search_mode)}`;
@@ -379,6 +416,8 @@ async function initialize(){
  }catch(e){notice(e.message);}
 }
 $('searchForm').onsubmit=e=>{e.preventDefault();search();};
+$('query').addEventListener('input',updateRerankControls);
+$('rerankButton').onclick=rerank;
 for(const id of ['batch','hour','limit'])$(id).onchange=()=>search();
 $('searchMode').onchange=()=>{
  resetAutoPreview();

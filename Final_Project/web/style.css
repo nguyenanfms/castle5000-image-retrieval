@@ -13,6 +13,10 @@
   gap: 8px;
 }
 .results-header .compare-actions { justify-content: flex-end; }
+.rerank-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 16px; }
+.rerank-controls label { margin:0; }
+.rerank-controls select { width:auto; }
+.rerank-controls .muted { font-size:12px; }
 .image-compare { margin: 12px 0; }
 .comparison-grid {
   display: grid;

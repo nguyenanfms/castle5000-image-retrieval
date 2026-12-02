@@ -12,7 +12,7 @@ class SearchLog:
         self.lock = Lock()
 
     def record(self, *, source, request, context, search_mode, index_generation,
-               results, took_ms, hint=None, status_code=200):
+               results, took_ms, hint=None, status_code=200, rerank=None):
         if not (request["query"].strip() or request.get("image_key")):
             return None
         search_id = uuid4().hex
@@ -26,10 +26,13 @@ class SearchLog:
             "took_ms": took_ms, "status_code": status_code,
             "results": [
                 {"rank": rank, **{name: result[name] for name in
-                                 ("key", "item_name", "filename", "batch", "score")}}
+                                 ("key", "item_name", "filename", "batch", "score")},
+                 **({"qwen": result["qwen"]} if "qwen" in result else {})}
                 for rank, result in enumerate(results, 1)
             ],
         }
+        if rerank is not None:
+            entry["rerank"] = rerank
         try:
             with self.lock:
                 entry["time"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")

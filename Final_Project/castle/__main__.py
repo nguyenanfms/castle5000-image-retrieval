@@ -87,7 +87,7 @@ def main():
     b.add_argument("--device", choices=["cpu", "cuda", "auto"])
     b.add_argument("--batch-size", type=int)
     s = sub.add_parser("serve")
-    s.add_argument("--port", type=int, default=8006)
+    s.add_argument("--port", type=int, default=8008)
     e = sub.add_parser("evaluate")
     e.add_argument("queries")
     args = p.parse_args()

@@ -141,6 +141,53 @@ class SystemTest(unittest.TestCase):
             self.assertEqual(c.get("/api/dres/status").json()["history"], [])
         self.assertEqual(len(calls), 3)
 
+    def test_qwen_rerank_checks_one_image_at_a_time_and_logs_original_ranks(self):
+        idx = self.index()
+        calls = []
+
+        def local(request):
+            self.assertEqual(str(request.url), "http://127.0.0.1:11434/api/chat")
+            request_body = json.loads(request.content)
+            message = request_body["messages"][0]
+            calls.append(message)
+            if len(calls) == 1:
+                self.assertNotIn("images", message)
+                result = {"conditions": ["green image"]}
+            else:
+                self.assertEqual(len(message["images"]), 1)
+                schema = request_body["format"]["properties"]["checks"]
+                self.assertEqual((schema["minItems"], schema["maxItems"]), (1, 1))
+                data = base64.b64decode(message["images"][0])
+                with Image.open(io.BytesIO(data)) as image:
+                    red, green, blue = image.getpixel((10, 10))
+                result = {"checks": ["yes" if green > max(red, blue) else "no"]}
+            return httpx.Response(200, json={"message": {"content": json.dumps(result)}})
+
+        def factory(cfg, **settings):
+            service = AutoAnswer(cfg, **settings)
+            service.close()
+            service.client = httpx.Client(base_url="http://127.0.0.1:11434/", transport=httpx.MockTransport(local))
+            return service
+
+        app = create_app(self.cfg, index_factory=lambda _: idx, review_answer_factory=factory, enable_hint_pipeline=False)
+        with TestClient(app) as client:
+            baseline = client.post("/api/search", json={"query": "red", "k": 1}).raise_for_status().json()
+            self.assertEqual(baseline["results"][0]["filename"], "08_2.jpg")
+            body = {"query": "red", "k": 1, "depth": 8, "parent_search_id": baseline["search_id"]}
+            result = client.post("/api/search/rerank", json=body).raise_for_status().json()
+            self.assertEqual(result["rerank"]["depth"], 3)
+            self.assertEqual(len(result["results"]), 1)
+            self.assertEqual(result["results"][0]["filename"], "08_10.jpg")
+            self.assertEqual(result["results"][0]["qwen"], {"before": 2, "checks": ["yes"]})
+            log = app.state.search_log.path.read_text(encoding="utf-8").splitlines()
+            entry = json.loads(log[-1])
+            self.assertEqual(entry["source"], "rerank_qwen")
+            self.assertEqual(entry["rerank"]["parent_search_id"], baseline["search_id"])
+            self.assertEqual(entry["results"][0]["qwen"]["before"], 2)
+            self.assertEqual(client.post("/api/search/rerank", json={**body, "depth": 200}).status_code, 422)
+            self.assertEqual(client.post("/api/search/rerank", json={**body, "hour": 9}).status_code, 404)
+        self.assertEqual(len(calls), 4)
+
     def test_paid_frame_review_does_not_retry_or_fall_back(self):
         idx = self.index()
         calls = []

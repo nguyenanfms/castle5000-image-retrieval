@@ -31,6 +31,14 @@ class SearchBody(BaseModel):
     task_ref: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
+class RerankBody(SearchBody):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str = Field(min_length=1, max_length=2000)
+    image_key: None = None
+    depth: Literal[8, 16, 32] = 8
+    parent_search_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
 class LoginBody(BaseModel):
     mode: str = "mock"
     username: str = Field(default="", max_length=200)
@@ -152,13 +160,13 @@ def create_app(cfg=None, index_factory=SearchIndex, gateway_factory=DresGateway,
         return DresGateway.search_context(session, task_ref)
 
     def record_search(idx, parameters, context, results, start, *, source="search",
-                      hint=None, status_code=200):
+                      hint=None, status_code=200, rerank=None):
         took_ms = round((time.perf_counter() - start) * 1000)
         mode = idx.effective_mode(parameters["mode"], parameters["query"], parameters.get("image_key"))
         search_id = app.state.search_log.record(
             source=source, request=parameters, context=context, search_mode=mode,
             index_generation=idx.search_generation(mode), results=results, took_ms=took_ms,
-            hint=hint, status_code=status_code)
+            hint=hint, status_code=status_code, rerank=rerank)
         return {"took_ms": took_ms, "search_mode": mode, "search_id": search_id}
 
     def requested_search_mode(idx, mode):
@@ -192,6 +200,7 @@ def create_app(cfg=None, index_factory=SearchIndex, gateway_factory=DresGateway,
                              "error": idx.metadata_error if idx else None},
                 "dres_url": cfg.dres_url, "collection": cfg.collection,
                 "hint_pipeline": enable_hint_pipeline,
+                "qwen_rerank": True,
                 "frame_review": {provider: service.model for provider, service in app.state.review_services.items()},
                 "auto_provider": app.state.auto_answer.provider if app.state.auto_answer else None,
                 "auto_model": getattr(app.state.auto_answer, "model", None),
@@ -225,6 +234,49 @@ def create_app(cfg=None, index_factory=SearchIndex, gateway_factory=DresGateway,
         else:
             notice = "Điểm cosine dùng để xếp hạng. Ưu tiên mô tả tiếng Anh ngắn."
         return {"results": results, "notice": notice, **logged, "task_logged": bool(context.get("task_ref"))}
+
+    @app.post("/api/search/rerank")
+    async def rerank_search(body: RerankBody, request: Request):
+        start = time.perf_counter()
+        idx = index()
+        params = body.model_dump(exclude={"depth", "parent_search_id", "task_ref"})
+        params["mode"] = requested_search_mode(idx, body.mode)
+        context = search_context(request, body.task_ref)
+        service = app.state.review_services["ollama"]
+        limiter = app.state.review_limiter
+        try:
+            limiter.acquire_nowait()
+        except anyio.WouldBlock:
+            raise HTTPException(409, "Qwen đang kiểm ảnh. Chờ lượt đang chạy hoàn tất.") from None
+        token = hint_deadline.set(time.monotonic() + {8: 24, 16: 42, 32: 75}[body.depth])
+        try:
+            def compare():
+                results = idx.search(**(params | {"k": max(body.k, body.depth)}))
+                if not results:
+                    raise HTTPException(404, "Không có ảnh trong bộ lọc hiện tại.")
+                candidates = [idx.record(row["key"]) for row in results[:body.depth]]
+                conditions, matches = service.match_frames(body.query, candidates)
+                return results, conditions, matches
+
+            results, conditions, matches = await anyio.to_thread.run_sync(compare)
+        except TimeoutError:
+            raise HTTPException(504, "Qwen đã hết thời gian xếp lại. Thử giảm số ảnh cần kiểm.") from None
+        except (AutoAnswerError, OSError, RuntimeError, ValueError, ImportError) as exc:
+            raise HTTPException(503, str(exc)[:300]) from None
+        finally:
+            hint_deadline.reset(token)
+            limiter.release()
+
+        checked = []
+        for rank, (result, checks) in enumerate(zip(results[:body.depth], matches, strict=True), 1):
+            mark = {"before": rank, "checks": checks}
+            checked.append(result | {"qwen": mark})
+        checked.sort(key=lambda result: ("no" in result["qwen"]["checks"], -result["qwen"]["checks"].count("yes")))
+        ranked = (checked + results[body.depth:])[:body.k]
+        summary = {"model": service.model, "depth": len(checked), "conditions": conditions,
+                   "parent_search_id": body.parent_search_id}
+        logged = record_search(idx, params, context, ranked, start, source="rerank_qwen", rerank=summary)
+        return {"results": ranked, "rerank": summary, **logged}
 
     @app.get("/api/neighbors/{key}")
     def neighbors(key: str):

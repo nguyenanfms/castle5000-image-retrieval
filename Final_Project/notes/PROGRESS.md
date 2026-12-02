@@ -541,6 +541,59 @@ Khi lập kế hoạch, đã xác minh baseline qua API cùng báo cáo đã lư
 3. Soát diff và test trong checkout, đối chiếu thật một truy vấn KIS và một câu QA. Push nhánh `ph` và xác nhận ref GitHub.
 
 - Checkout đã đồng bộ qua **58 test**. Chạy app thử từ checkout bằng asset trên D, xác minh 4.971 ảnh, 21 test card ẩn, mặc định SigLIP 2 + BM25 và có lựa chọn theo người. Thử KIS `12_1222.jpg` từ hạng **36 lên 24** và QA laptop QR trả **Xanh dương**. Soát 21 file nguồn và tài liệu thay đổi trước commit. [Checklist trước giờ thi](../README_VI.md#kiểm-tra-trước-giờ-thi)
+- Push thành công commit `1cb1541299d2c92a9cdd2214bf0d09c708c053ec` lên `origin/ph`. GitHub trỏ đúng commit, checkout sạch. Bản chính 8006 đang báo sẵn sàng, có chế độ theo người và QA bằng Qwen local. [Bản đã push](https://github.com/nguyenanfms/castle5000-image-retrieval/commit/1cb1541299d2c92a9cdd2214bf0d09c708c053ec)
+
+## 01/12/2026 · Kết nối buổi test trước giờ thi
+
+- Khởi động bản chính bằng `scripts/start.ps1` trên cổng 8006. `/api/status` xác nhận 4.971 ảnh, `siglip2_hybrid`, metadata theo người và Qwen3-VL 4B qua Ollama. Chế độ tự nộp tắt.
+- Gọi `/api/search` với mô tả laptop hiện mã QR trong bếp. `day1_Kitchen_08_353` đứng hạng 1. Lượt đầu mất 109,43 giây sau khi khởi động. Sau khi nạp model, câu diễn đạt khác cũng đưa ảnh đích lên hạng 1 trong 452 ms. Đã kiểm tra bản ghi truy vấn và hạng trong JSONL. `/api/image/review` trả **Xanh dương** sau 3,42 giây.
+- Kết nối HTTPS tới máy chủ DRES thành công. Endpoint liệt kê buổi thi trả HTTP 401 khi gọi chưa có phiên. Người dùng đăng nhập ngay trên Castle Local, chọn buổi test đang `ACTIVE` rồi bấm **Cập nhật task**.
+- Rà ca QA02 trên local. Dán nguyên đề tiếng Việt vào `/api/search` với `siglip2_hybrid`, `k=200` không thấy hai ảnh đối chiếu `17_1001.jpg` và `16_3161.jpg`. Mô tả `a man in a blue jersey holds up a red cutting board, cream and navy horizontal striped sweater seen from behind` đưa `17_1001.jpg` lên hạng 1. Cả hai ảnh có người áo xanh đeo camera cầm thớt đỏ, người áo sọc ngang quay lưng và tổng cộng 4 người. Qwen3-VL cũng trả 4 trên `17_1001.jpg`. Chưa đối chiếu với nhãn chính thức của buổi test.
+- Kiểm tra riêng cách diễn đạt QA02 qua `/api/search` trên 8006, `k=200`, không lọc. Câu tiếng Anh đầy đủ của người dùng xếp `17_1001.jpg` hạng 27 với SigLIP 2 + BM25, hạng 33 với chế độ theo người và ngoài top 200 với SigLIP 2 thuần. Bỏ riêng `and a head-mounted camera` lên 4. Thêm màu áo sọc vào câu gốc lên 3. Rút gọn giữ mọi chi tiết lên 18. Câu đã tối ưu đạt hạng 1 với BM25 và hạng 26 nếu chỉ dùng SigLIP 2. Câu gốc dùng 38/64 token, tính cả EOS. Kết quả từng biến thể lưu tại `.runtime/qa02-1201/query-ablation.json`.
+
+## Xếp lại ứng viên bằng Qwen local
+
+1. Xác minh 8006 và tái chạy QA02. Hoàn thành khi thấy lại ảnh `17_1001.jpg` hạng 27 với câu tiếng Anh đầy đủ và xác định độ sâu cần kiểm.
+2. Đo Qwen trên nhóm ảnh có cả ảnh khớp và ảnh dễ nhầm. Hoàn thành khi biết nhóm ảnh xử lý được trong ngân sách và đầu ra ánh xạ đúng về ứng viên.
+3. Tích hợp nút xếp lại theo yêu cầu, giữ lưới tìm kiếm dùng được khi Qwen bận hoặc gặp lỗi. Hoàn thành khi API, trạng thái giao diện và log kiểm thử qua.
+4. Mở bản thử trên 8007, chạy câu QA02 và các ca ảnh thật, đo hạng trước/sau và thời gian. Giữ phiên 8006 đang chạy để người dùng tiếp tục buổi test.
+
+- Baseline QA02 được tái lập ở hạng 27. Thử tám ảnh trên một lưới cho thấy Qwen báo khớp sai và đánh giá ảnh `17_1001.jpg` chỉ khớp một phần. Kiểm từng ảnh với danh sách điều kiện tránh nhầm đó trên nhóm thử. Chọn ba độ sâu 8, 16 và 32. Endpoint `/api/search/rerank` dùng cùng shortlist, lưu hạng cũ và mới vào JSONL, và chạy song song với việc người dùng duyệt lưới.
+- Lượt Chrome đầu tiên bắt được lỗi Qwen trả sai số nhãn. Sửa JSON schema để buộc đúng số mục theo danh sách điều kiện. `python -m pytest -q` đạt 59 test sau khi sửa, có fixture kiểm số ảnh mỗi request, giới hạn độ sâu và liên kết log.
+- Chạy Chrome trên 8007 sau khi sửa với ba ca KIS đã gán nhãn nội bộ, cùng câu ở mốc thứ ba. Kiểm tám ảnh đưa ca chỉnh camera từ hạng 4 lên 1 trong 18,10 giây và ca điện thoại sát mép từ 7 lên 1 trong 18,74 giây. Ca laptop QR giữ hạng 1 trong 17,69 giây. Ba ca dùng để kiểm luồng và định thời, chưa đủ để đo mức cải thiện chung.
+- QA02 trên Chrome sau khi sửa, cổng 8007. Qwen kiểm 32 ảnh trong 55,31 giây, đưa ảnh đối chiếu `17_1001.jpg` từ 27 lên 8. Một số ảnh ở vị trí cao vẫn được model báo khớp dù chi tiết lệch. JSONL khớp đúng thứ tự lưới và mã lượt tìm gốc. Khi mô phỏng lỗi 504, lưới giữ nguyên, nút có thể dùng lại và khi sửa truy vấn thì nút của lượt cũ được ẩn. Cổng 8006 tiếp tục phục vụ phiên trước. [Hướng dẫn sử dụng](../README_VI.md#xếp-lại-ứng-viên-bằng-qwen-local)
+- QA02 với câu viết chỉ từ đề, không thêm màu áo ngoài đề. Gọi `/api/search` trên 8007 với `k=200`, không lọc. Cụm `facing away from the camera` cho `17_1001.jpg` hạng 19 với `siglip2_hybrid`, hạng 13 với chế độ theo người và ngoài top 200 với SigLIP 2 thuần. Chỉ đổi cụm đó thành `seen from behind` lên hạng 6. Câu ngắn hơn giữ quan hệ áo xanh cầm thớt và áo sọc nhìn từ sau lên hạng 5. Kiểm ảnh top 1 `15_1501.jpg`, người áo xanh cầm khăn và người áo xám cầm thớt. Metadata của ảnh `17_1001.jpg` mô tả người áo xanh cắt trên thớt dù ảnh thấy anh đang nâng thớt.
+
+## Rà soát metadata Castle5000
+
+1. Đối chiếu mọi ảnh với JSONL gốc. Hoàn thành khi có thống kê ánh xạ, schema và các trường cần rà theo từng ảnh.
+2. Xem ảnh gốc của nhóm QA02, các frame gần và ảnh đứng cao dễ nhầm. Chỉ sửa những trường có bằng chứng nhìn thấy, lưu các sửa đổi theo mã ảnh và tạo bundle riêng.
+3. Nạp bundle bằng bộ đọc đang dùng, kiểm giữ số ảnh và tập test card, rồi so cùng truy vấn QA02 và bộ KIS độc lập trên cả hai bundle. Giữ phiên đang chạy trong lúc thực nghiệm.
+
+- Đã giải mã đủ 5.000 ảnh, khớp 5.000 dòng với schema của partner, không thiếu, trùng hay lệch mã. Kiểm bằng ảnh xác nhận đủ 50 test card đã gắn nhãn. Đối chiếu pixel của toàn bộ 4.950 ảnh scene với 50 test card không tìm thêm ảnh nghi là test card cùng mẫu. Kiểm tra các trường phát hiện 131 ảnh có `holding` trong mô tả hành động nhưng danh sách vật cầm trống. Đây là các trường cần xem ảnh. [Audit theo từng ảnh](../artifacts/metadata_audit_20261201/audit.json)
+- Rà nhóm 35 ảnh của QA02 gồm ảnh xếp cao và frame lân cận. Sửa 9 bản ghi đã đối chiếu ảnh gốc, gồm 7 frame có người áo xanh thật sự nâng thớt và 2 frame dễ nhầm. Lưu giá trị trước/sau và hash ảnh ở `artifacts/metadata_audit_20261201/reviewed-changes.json`. Bundle `.runtime/partner_metadata/reviewed-20261201` nạp được 4.971 ảnh chỉ mục và giữ đúng 21 test card ẩn. Metadata nguồn giữ nguyên SHA-256. Việc đối chiếu người, vật và hành động bằng mắt mới thực hiện theo nhóm ưu tiên.
+- So `SearchIndex` dùng chung ma trận SigLIP 2 trên hai bundle. Với SigLIP 2 + BM25, câu tiếng Anh đầy đủ của QA02 đưa `17_1001.jpg` từ hạng 27 lên 1. Câu viết lại chỉ dựa vào đề đưa frame khớp sớm nhất từ 19 lên 1, và `17_1001.jpg` từ 19 lên 2. Replay 88 lượt gợi ý KIS trên 22 ca giữ Hit@24 **30/88** và Hit@100 **44/88**. Hit@5 đổi **20 → 19**, ca điện thoại đi qua ở mốc cuối từ 5 xuống 6. Chế độ theo người giữ Hit@5 **24/88** và Hit@24 **36/88**. Bản sửa là bundle thử nghiệm, cổng 8006 và 8007 tiếp tục phục vụ cấu hình gốc. [Đối chứng trước/sau](../artifacts/metadata_audit_20261201/rank-comparison.json)
+
+## Đối chiếu 131 ảnh có hành động cầm đồ
+
+1. Khóa danh sách 131 mã ảnh từ audit và xác định từng người có hành động `holding` nhưng thiếu vật cầm. Hoàn thành khi mỗi trường cần kiểm có ảnh và bản ghi tương ứng.
+2. Xem từng ảnh, phóng to khi cần. Hoàn thành khi mỗi trường có kết luận và căn cứ, bổ sung tên vật nếu nhìn rõ hoặc sửa mô tả hành động nếu đó là tư thế tay.
+3. Ghép các sửa đổi đã xác nhận vào bundle có 9 sửa đổi QA02. Hoàn thành khi bộ đọc nạp đủ 5.000 mã ảnh, so diff đúng phạm vi và chạy lại 88 lượt KIS cùng truy vấn QA02.
+
+- Đối chiếu đủ **131 ảnh và 150 trường theo người**. Bổ sung vật cầm cho **131 trường trên 116 ảnh**, sửa **14 mô tả hành động** và chuyển **5 mô tả chưa đủ bằng chứng** về tư thế quan sát được, giữ `holding` trống. Lượt Qwen đối chiếu bổ sung trả đúng chỉ số người ở 70/131 ảnh. Giá trị cuối lấy từ việc xem từng ảnh và vùng phóng to. [Kết luận theo ảnh và người](../artifacts/metadata_audit_20261201/holding-review/visual-review.json)
+- Bundle `.runtime/partner_metadata/reviewed-holding-20261201` nạp đủ 5.000 mã ảnh theo schema partner và giữ các sửa đổi QA02. So diff với bundle QA02 xác nhận đúng 131 ảnh đã sửa. So với nguồn có tổng 140 bản ghi thay đổi. Giữ nguyên hash hai bundle trước, 4.971 ảnh chỉ mục và 21 test card ẩn. Rà lại quy tắc `holding` trong mô tả với danh sách vật cầm rỗng cho 0 bản ghi. [Diff từng trường](../artifacts/metadata_audit_20261201/holding-review/changes.json)
+- `python -m pytest -q` đạt **59 test**. QA02 tiếng Anh đầy đủ giữ `17_1001.jpg` hạng 1 với SigLIP 2 + BM25. So với bundle có 9 sửa đổi QA02, replay 88 lượt KIS giữ Hit@5/24/100 của chế độ mặc định **19/30/44**. Chế độ theo người giữ Hit@5/24 **24/36**, giảm Hit@100 **48 → 47** vì ca `camera-edge` ở mốc đầu từ 95 xuống 107. Bundle hiệu chỉnh được lưu riêng và phiên trên 8006/8007 vẫn chạy với cấu hình trước. [Đối chứng ba bundle](../artifacts/metadata_audit_20261201/holding-review/rank-comparison.json)
+
+## Bản local dùng metadata đã hiệu chỉnh
+
+- Mở [Castle Local 8008](http://127.0.0.1:8008/) với `.runtime/serve_reviewed_holding_8008.py`, đọc bundle `reviewed-holding-20261201`. Khi khởi động, 8006 và 8007 không lắng nghe. `/api/status` xác nhận 4.971 ảnh có metadata, 21 test card ẩn, SigLIP 2 + BM25 mặc định và nút xếp lại bằng Qwen local. Qwen nạp sau 11,3 giây.
+- Kiểm tra `/api/search` trên 8008. Câu tiếng Anh đầy đủ của QA02 xếp `17_1001.jpg` hạng 1 sau lượt nạp SigLIP 2 đầu tiên trong 87,1 giây. Thử bản rút gọn riêng sau khi nạp cũng đưa ảnh hạng 1 trong 1,4 giây. API ảnh và ghi log đều hoạt động.
+
+## Dọn bản thử sau buổi thi · 02/12/2026
+
+1. Chốt bundle metadata đã hiệu chỉnh trong cấu hình chính và kiểm tra index nạp được.
+2. Dọn các launcher, asset và ảnh chẩn đoán chỉ dùng cho bản thử. Giữ mã nguồn, ảnh gốc, index, log thi và kết quả đã dùng trong báo cáo.
+3. Xử lý Ollama theo cấu hình người dùng chọn và chạy lại bản cuối trên cổng 8008.
 
 ## Lệnh tiếp tục
 

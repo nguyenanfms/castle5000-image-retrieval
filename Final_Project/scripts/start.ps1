@@ -1,4 +1,4 @@
-param([string]$Python = "", [int]$Port = 8006, [switch]$EnablePaidReview, [switch]$EnableHintPipeline)
+param([string]$Python = "", [int]$Port = 8008, [switch]$EnablePaidReview, [switch]$EnableHintPipeline)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 . "$PSScriptRoot\python.ps1"

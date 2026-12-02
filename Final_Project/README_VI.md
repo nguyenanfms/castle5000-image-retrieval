@@ -1,13 +1,13 @@
 # Castle Local cho đồ án DS314
 
-[Mở Castle Local bản chính](http://127.0.0.1:8006/)
+[Mở Castle Local bản chính](http://127.0.0.1:8008/)
 
 ## Kiểm tra trước giờ thi
 
-1. Trên máy đã chuẩn bị dữ liệu ở ổ D, mở **8006**. Nếu trang báo từ chối kết nối, chạy [lệnh khởi động](#khởi-động-local) rồi giữ PowerShell mở.
+1. Trên máy đã chuẩn bị dữ liệu ở ổ D, mở **8008**. Nếu trang báo từ chối kết nối, chạy [lệnh khởi động](#khởi-động-local) rồi giữ PowerShell mở.
 2. Chọn **SigLIP 2 + BM25** và tìm `an open silver laptop held close to the camera in a kitchen with a bright QR code on a dark blue screen`. Bản đã kiểm đưa `08_353.jpg` lên đầu. Dòng kết quả hiện **Đã lưu log**.
 3. Mở ảnh đó, chọn **QA** trong **Kiểm ảnh theo yêu cầu** và hỏi **Màu nền trên màn hình laptop hiển thị mã QR là màu gì?** Qwen local trả **Xanh dương** trên bài kiểm. Làm lượt này trước giờ thi để nạp cả hai model.
-4. Khi vào buổi thi, mở tab **8006** và theo [các bước làm KIS và QA](#khi-đề-được-chiếu-trên-màn-hình-lớp).
+4. Khi vào buổi thi, mở tab **8008** và theo [các bước làm KIS và QA](#khi-đề-được-chiếu-trên-màn-hình-lớp).
 
 | Khâu | Cấu hình chính |
 |---|---|
@@ -28,9 +28,11 @@ cd D:\UIT\DS314\Final_Project
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 ```
 
-Lệnh mặc định mở **`http://127.0.0.1:8006/`**. Nếu bản chính đang chạy, mở lại địa chỉ này. Để mở phiên thử riêng, truyền một cổng trống bằng `-Port`. Giữ tab cùng cổng sau khi đăng nhập DRES vì mỗi tiến trình giữ phiên riêng. `/api/status` hiển thị `model`, `default_search_mode`, `frame_review.ollama` và `search_log` của bản đang chạy.
+Lệnh mặc định mở **`http://127.0.0.1:8008/`**. Nếu bản chính đang chạy, mở lại địa chỉ này. Để mở phiên thử riêng, truyền một cổng trống bằng `-Port`. Giữ tab cùng cổng sau khi đăng nhập DRES vì mỗi tiến trình giữ phiên riêng. `/api/status` hiển thị `model`, `default_search_mode`, `frame_review.ollama` và `search_log` của bản đang chạy.
 
 ### SigLIP 2 trên ổ D
+
+Bản local cuối dùng bundle metadata ".runtime/partner_metadata/reviewed-holding-20261201". Khi có bundle hiệu chỉnh, trỏ "image_metadata_dir" vào thư mục đó trong "config.json". Checkout GitHub giữ cấu hình cho bundle gốc "b317148" và cần dữ liệu, index và trọng số local để chạy.
 
 Đường dẫn `siglip2_dir` trong `config.json` trỏ tới `.runtime/siglip2-eval`. Thư mục chứa `ids.json`, `index.faiss`, `siglip2-so400m-384-text.safetensors`, `gemma_tokenizer.model` và `text_parity.json`. `start.ps1` thêm thư mục này vào `PYTHONPATH` để dùng FAISS và SentencePiece đã chuẩn bị trên máy. Khi chỉ có backend mặc định, Castle Local vẫn mở được bằng CLIP và hiện lỗi cấu hình SigLIP 2 dưới bộ chọn phương pháp.
 
@@ -64,13 +66,13 @@ Trong bản clone nhánh `ph`, mở thư mục `Final_Project/`. `partner_repo_d
 1. Đặt `data/Batch1`, `data/Batch2`, `data/Batch3` cạnh `config.json`, giữ tên và thư mục ảnh. Chép `evaluation/calibration_exclusions.txt` thành `data/exclude.txt` để dùng danh sách loại ảnh đã rà.
 2. Chạy `.\scripts\setup.ps1` bằng venv `ml-gpu`, rồi chạy `.\scripts\build_index.ps1`. Chỉ mục đã xác minh có **4.971 ảnh**.
 3. Đặt bộ asset SigLIP 2 đã xác minh vào `.runtime/siglip2-eval`, gồm năm file nêu ở phần trên và dependency FAISS, SentencePiece trong venv hoặc thư mục đó. Đặt thư mục metadata `image-metadata` từ bản SigLIP 2 của partner ở đường dẫn `image_metadata_dir`. Bản clone chứa mã chạy và cấu hình. Ảnh, metadata, chỉ mục, model và cache cần được chuẩn bị trên máy chạy.
-4. Chuẩn bị Qwen theo mục Ollama trên ổ D. Sau khi mở 8006, kiểm `default_search_mode=siglip2_hybrid` ở `/api/status`, tìm thử một ảnh và kiểm ảnh bằng Qwen.
+4. Chuẩn bị Qwen theo mục Ollama trên ổ D. Sau khi mở 8008, kiểm `default_search_mode=siglip2_hybrid` ở `/api/status`, tìm thử một ảnh và kiểm ảnh bằng Qwen.
 
 [Cài venv](EXPERIMENTS_VI.md#2-cài-bằng-venv-ml-gpu-có-sẵn) · [Tạo và kiểm tra chỉ mục](EXPERIMENTS_VI.md#3-tạo-chỉ-mục)
 
 ### Tìm ảnh theo từng người
 
-Trên [bản chính 8006](http://127.0.0.1:8006/), chọn **SigLIP 2 + BM25 theo người** trong **Phương pháp tìm ảnh** khi đề KIS cần phân biệt ai mặc áo gì, đứng ở đâu hoặc làm gì. Cách này ghép chi tiết vào cùng một người rồi cộng điểm metadata vào điểm SigLIP 2. Lượt tìm được ghi với mode `siglip2_people`. Trên 19 ca mới đã rà, số ca từng có ảnh đúng trong top 24 tăng từ 5 lên 9.
+Trên [bản chính 8008](http://127.0.0.1:8008/), chọn **SigLIP 2 + BM25 theo người** trong **Phương pháp tìm ảnh** khi đề KIS cần phân biệt ai mặc áo gì, đứng ở đâu hoặc làm gì. Cách này ghép chi tiết vào cùng một người rồi cộng điểm metadata vào điểm SigLIP 2. Lượt tìm được ghi với mode `siglip2_people`. Trên 19 ca mới đã rà, số ca từng có ảnh đúng trong top 24 tăng từ 5 lên 9.
 
 Mặc định là **SigLIP 2 + BM25**. Khi tìm ảnh bằng chứng cho QA, chọn chế độ mặc định, mở ảnh phù hợp rồi dùng Qwen để gợi ý đáp án. Có thể chọn lưới 20, 24 hoặc 48 ảnh. [Đối chứng theo kế hoạch DS314](EXPERIMENTS_VI.md#đợt-thực-nghiệm-theo-kế-hoạch-ds314)
 
@@ -83,6 +85,12 @@ Mặc định là **SigLIP 2 + BM25**. Khi tìm ảnh bằng chứng cho QA, ch�
 2. Đọc phần đề đã chiếu. Nhập một cụm tiếng Anh ngắn vào **Tìm ảnh**, ưu tiên hành động, vật thể, màu và vị trí. Mỗi khi có gợi ý mới, giữ các chi tiết còn đúng, thêm chi tiết phân biệt rồi tìm lại. Lặp lại theo bốn hoặc năm mức thầy chiếu.
 3. Với KIS cần phân biệt nhiều người theo áo, vị trí hoặc hành động, thử **SigLIP 2 + BM25 theo người**. Với QA, dùng **SigLIP 2 + BM25** để tìm ảnh bằng chứng. Mở ảnh lớn và xem frame lân cận. Khi cần, mở **Kiểm ảnh theo yêu cầu**, nhập đề hiện tại và bấm **Kiểm ảnh bằng Qwen local**.
 4. Khi chốt, bấm nút nộp theo loại task, xác nhận và đọc **Lịch sử nộp trong phiên** trước khi thao tác tiếp.
+
+### Xếp lại ứng viên bằng Qwen local
+
+Mở [Castle Local 8008](http://127.0.0.1:8008/), tìm ảnh bằng mô tả cảnh, chọn **Số ảnh Qwen kiểm** rồi bấm **Xếp lại bằng Qwen**. Qwen tách mô tả thành các điều kiện và kiểm từng ảnh. Ảnh ít mâu thuẫn và khớp nhiều điều kiện được đưa lên trước. Nhãn `Qwen · 2/2` cho biết model đánh dấu hai điều kiện phù hợp. Mở ảnh lớn để đối chiếu bằng mắt trước khi chốt.
+
+Chọn **8 ảnh** khi cần kiểm nhanh. Ba lượt trên máy này mất 18–19 giây. Chọn **32 ảnh** khi nghi ảnh đích ở sâu hơn và có khoảng một phút để rà. Với câu tiếng Anh đầy đủ của QA02, kiểm 32 ảnh đưa `17_1001.jpg` từ hạng 27 lên 8 trong 55,3 giây. Lưới vẫn dùng được trong lúc Qwen chạy. Log JSONL ghi thứ tự mới và liên kết với lượt tìm trước đó. Với QA, sau khi chọn ảnh, mở **Kiểm ảnh theo yêu cầu** và nhập câu hỏi để Qwen đề xuất đáp án riêng.
 
 ### Nộp KIS từ Castle Local
 
@@ -149,7 +157,7 @@ Hạng phản ánh danh sách tìm mà hệ thống trả về. Ảnh ở trang 
 
 ## Xử lý sự cố tại chỗ
 
-- **`ERR_CONNECTION_REFUSED`**. Chạy [lệnh khởi động](#khởi-động-local), chờ Uvicorn in cổng 8006 rồi tải lại tab.
+- **`ERR_CONNECTION_REFUSED`**. Chạy [lệnh khởi động](#khởi-động-local), chờ Uvicorn in cổng 8008 rồi tải lại tab.
 - **Ollama thiếu model**. Kiểm tra `ollama list` có `qwen3-vl:4b-instruct` và tiến trình Ollama đọc kho `D:\OllamaModels`. Khi đã thấy model, chạy `.\scripts\warm_review.ps1` để nạp. Bạn vẫn có thể tìm ảnh, mở bằng chứng và nhập đáp án QA bằng tay.
 - **Gemini HTTP 401 hoặc 403**. Kiểm tra khóa và tùy chọn `-EnablePaidReview` nếu đang thử nút trả phí.
 - **Hết ngân sách 20 giây**. Tiếp tục duyệt ảnh đang mở hoặc dùng **Tìm ảnh** với mô tả EN ở mốc mới.
