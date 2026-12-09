@@ -51,6 +51,32 @@ class SearchCondition(BaseModel):
         return self
 
 
+class TimeWindow(BaseModel):
+    start_minute: int = Field(ge=0, le=1439)
+    end_minute: int = Field(ge=0, le=1439)
+    sigma_minutes: int = Field(ge=1, le=120)
+    weight: float = Field(ge=0, le=1)
+
+
+class TemporalContext(BaseModel):
+    direction: Literal["before", "after"]
+    description_en: str = Field(min_length=1, max_length=240)
+
+
+class TemporalBoundary(BaseModel):
+    position: Literal["first", "last"]
+    description_en: str = Field(min_length=1, max_length=240)
+
+
+class TemporalQuery(BaseModel):
+    time_windows: list[TimeWindow] = Field(default_factory=list, max_length=4)
+    context: list[TemporalContext] = Field(default_factory=list, max_length=4)
+    boundary: TemporalBoundary | None = None
+
+    def __bool__(self):
+        return bool(self.time_windows or self.context or self.boundary)
+
+
 class SearchRequest(BaseModel):
     query: str = Field(default="", max_length=_settings.query_max_len)
     detail_queries: list[str] = Field(default_factory=list, max_length=5)
@@ -61,6 +87,7 @@ class SearchRequest(BaseModel):
     # The text the user typed before the planner translated it; blended into the search vector.
     original_query: str = Field(default="", max_length=_settings.query_max_len)
     original_weight: float | None = Field(default=None, ge=0, le=4)  # None = SEARCH_ORIGINAL_WEIGHT
+    temporal: TemporalQuery | None = None
 
     @model_validator(mode='after')
     def clean_queries(self):
@@ -96,6 +123,7 @@ class SearchPlan(BaseModel):
     global_query_en: str = Field(min_length=1, max_length=_settings.query_max_len)
     detail_queries_en: list[str] = Field(max_length=5)
     conditions: list[SearchCondition] = Field(default_factory=list, max_length=5)
+    temporal: TemporalQuery | None = None
 
     @field_validator("detail_queries_en")
     @classmethod
@@ -155,6 +183,7 @@ class SearchResultItem(BaseModel):
     clip_rank: int | None = None
     final_rank: int | None = None
     region_evaluated: bool | None = None
+    temporal_evidence: list[dict] | None = None
 
 
 class SearchResponse(BaseModel):

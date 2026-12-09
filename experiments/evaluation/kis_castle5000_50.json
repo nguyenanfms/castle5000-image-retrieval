@@ -1,0 +1,752 @@
+{
+  "dataset": "Castle5000",
+  "task": "KIS",
+  "note": "50 câu KIS tiếng Việt với ba mức gợi ý lũy tiến theo kiểu cuộc thi. Dùng query làm đầu vào khi xếp hạng trên toàn bộ kho Castle5000. Manh mối thời gian xuất hiện trong nội dung một số câu và ở gợi ý cuối tương ứng. Các mốc giờ là gần đúng theo thời điểm ghi hình. Ground_truth chứa ảnh đích và các khung gần đã rà bằng mắt. Anchor là ảnh đại diện. Khi chấm, lấy hạng của ảnh đầu tiên thuộc ground_truth.",
+  "queries": [
+    {
+      "id": "KIS01",
+      "anchor": "08_275.jpg",
+      "query": "Tìm cảnh người áo khoác xám cúi tới chiếc ghế đỏ ngay trước máy quay, trong lúc người áo đen đứng quay lưng sát cửa bên phải.",
+      "hints": [
+        "Có một người cúi ở gần mép dưới ảnh.",
+        "Có một người cúi ở gần mép dưới ảnh. Người đó mặc áo khoác xám và đưa tay về phía chiếc ghế đỏ.",
+        "Có một người cúi ở gần mép dưới ảnh. Người đó mặc áo khoác xám và đưa tay về phía chiếc ghế đỏ. Một người áo đen quay lưng ở lối bên phải, còn người áo caro đứng gần cửa sổ bên trái."
+      ],
+      "ground_truth": [
+        "08_275.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS02",
+      "anchor": "08_696.jpg",
+      "query": "Hai người mặc áo caro ở hai phía đảo bếp, người caro xám quay lưng ở gần máy quay và người caro đỏ đứng cạnh bếp. Lúc đó là buổi sáng.",
+      "hints": [
+        "Có hai người mặc áo caro quanh đảo bếp.",
+        "Có hai người mặc áo caro quanh đảo bếp. Người áo caro xám mặc quần sáng và quay lưng về phía máy quay.",
+        "Có hai người mặc áo caro quanh đảo bếp. Người áo caro xám mặc quần sáng và quay lưng về phía máy quay. Người áo caro đỏ ở phía bếp, ngay sau người tóc dài mặc áo sáng. Lúc đó là buổi sáng."
+      ],
+      "ground_truth": [
+        "08_696.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS03",
+      "anchor": "08_1062.jpg",
+      "query": "Cánh tủ lạnh đen có tờ giấy vàng che góc phải, cạnh đó có người áo caro đỏ cúi xuống.",
+      "hints": [
+        "Có một cánh tủ mở ở tiền cảnh.",
+        "Có một cánh tủ mở ở tiền cảnh. Cánh tủ màu đen có tờ giấy vàng, một người áo caro đỏ cúi ngay bên trái nó.",
+        "Có một cánh tủ mở ở tiền cảnh. Cánh tủ màu đen có tờ giấy vàng, một người áo caro đỏ cúi ngay bên trái nó. Phía sau đảo có người mặc áo sáng cúi đầu sát mặt bàn đầy đồ."
+      ],
+      "ground_truth": [
+        "08_1062.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS04",
+      "anchor": "08_1294.jpg",
+      "query": "Cánh cửa trắng mở sát máy quay che gần nửa ảnh, ngay mép cửa là người áo xanh đậm đeo thiết bị trên trán.",
+      "hints": [
+        "Một cánh cửa mở che khuất một phần căn bếp.",
+        "Một cánh cửa mở che khuất một phần căn bếp. Cánh cửa màu trắng nằm sát mép phải ảnh.",
+        "Một cánh cửa mở che khuất một phần căn bếp. Cánh cửa màu trắng nằm sát mép phải ảnh. Người áo xanh đậm đeo thiết bị trên trán đứng ngay mép cửa, phía sau còn thấy người áo xám ở đầu trái đảo bếp."
+      ],
+      "ground_truth": [
+        "08_1294.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS05",
+      "anchor": "08_1609.jpg",
+      "query": "Người áo xanh đậm cúi trước máy quay, ngay cạnh người áo xám, phía dưới có đồ ăn cắt miếng màu vàng.",
+      "hints": [
+        "Có hai người ở sát máy quay.",
+        "Có hai người ở sát máy quay. Người mặc áo xanh đậm cúi đầu, người mặc áo xám đứng bên phải.",
+        "Có hai người ở sát máy quay. Người mặc áo xanh đậm cúi đầu, người mặc áo xám đứng bên phải. Sát mép dưới ảnh có vài miếng đồ ăn màu vàng, còn người áo xanh nhạt đang quay lưng ở bếp."
+      ],
+      "ground_truth": [
+        "08_1609.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS06",
+      "anchor": "08_2263.jpg",
+      "query": "Người mặc áo len hai màu có sọc ngang đưa tay tới chai lớn nắp xanh ở tiền cảnh. Lúc đó khoảng 8 giờ rưỡi sáng.",
+      "hints": [
+        "Có người thao tác với chai nước gần máy quay.",
+        "Có người thao tác với chai nước gần máy quay. Người này mặc áo có phần vai sáng, thân tối và sọc ngang.",
+        "Có người thao tác với chai nước gần máy quay. Người này mặc áo có phần vai sáng, thân tối và sọc ngang. Chai lớn có nắp xanh ở mép dưới ảnh, phía sau người đó là một người mặc áo xanh đậm. Lúc đó khoảng 8 giờ rưỡi sáng."
+      ],
+      "ground_truth": [
+        "08_2263.jpg",
+        "08_2265.jpg",
+        "08_2276.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS07",
+      "anchor": "08_2734.jpg",
+      "query": "Người áo xanh đậm cầm đồ bằng hai tay ở đầu trái đảo bếp, người tóc dài áo sáng đứng cạnh bếp bên phải.",
+      "hints": [
+        "Có người đứng ở mỗi đầu khu vực nấu ăn.",
+        "Có người đứng ở mỗi đầu khu vực nấu ăn. Người áo xanh đậm ở bên trái, nhìn xuống vật trên tay.",
+        "Có người đứng ở mỗi đầu khu vực nấu ăn. Người áo xanh đậm ở bên trái, nhìn xuống vật trên tay. Người tóc dài mặc áo sáng đứng cạnh tủ bên phải, sau hai chiếc đĩa trắng trên mặt đảo."
+      ],
+      "ground_truth": [
+        "08_2734.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS08",
+      "anchor": "08_3382.jpg",
+      "query": "Người áo trắng đứng sát tủ lạnh bên phải, còn người áo xanh đậm có hình ở lưng quay mặt về phía đảo bếp.",
+      "hints": [
+        "Có hai người đứng ở lối gần máy quay.",
+        "Có hai người đứng ở lối gần máy quay. Người áo trắng đứng sát tủ phía bên phải.",
+        "Có hai người đứng ở lối gần máy quay. Người áo trắng đứng sát tủ phía bên phải. Người còn lại quay lưng, trên áo xanh đậm có hình in màu cam và xanh."
+      ],
+      "ground_truth": [
+        "08_3382.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS09",
+      "anchor": "09_158.jpg",
+      "query": "Người áo xanh nhạt đứng trước dãy bếp đen, đưa tay lên tủ phía trên trong lúc người áo sáng đứng cạnh.",
+      "hints": [
+        "Có người đưa tay lên gần tủ bếp.",
+        "Có người đưa tay lên gần tủ bếp. Người đó mặc áo xanh nhạt và quay lưng về phía máy quay.",
+        "Có người đưa tay lên gần tủ bếp. Người đó mặc áo xanh nhạt và quay lưng về phía máy quay. Bên trái người đó có người mặc áo sáng, phía trước là đảo bếp có tấm thớt màu cam."
+      ],
+      "ground_truth": [
+        "09_158.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS10",
+      "anchor": "09_1615.jpg",
+      "query": "Người áo caro đỏ ngồi xổm trên thảm gần cửa, sau lưng một người áo caro xám đang đứng nhìn vào đảo bếp. Lúc đó khoảng 9 giờ rưỡi sáng.",
+      "hints": [
+        "Có người ngồi xổm trong bếp.",
+        "Có người ngồi xổm trong bếp. Người ngồi xổm mặc áo caro đỏ, ở góc dưới bên phải.",
+        "Có người ngồi xổm trong bếp. Người ngồi xổm mặc áo caro đỏ, ở góc dưới bên phải. Ngay phía trước là người mặc áo caro xám và quần sáng quay lưng về phía máy quay. Lúc đó khoảng 9 giờ rưỡi sáng."
+      ],
+      "ground_truth": [
+        "09_1615.jpg",
+        "09_1618.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS11",
+      "anchor": "09_1780.jpg",
+      "query": "Người mặc áo len sọc ngang cầm cốc vàng bên cánh tủ lạnh có tờ giấy vàng.",
+      "hints": [
+        "Có người cầm cốc ở lối đi gần máy quay.",
+        "Có người cầm cốc ở lối đi gần máy quay. Người này mặc áo len có vai sáng, thân tối và cầm cốc màu vàng.",
+        "Có người cầm cốc ở lối đi gần máy quay. Người này mặc áo len có vai sáng, thân tối và cầm cốc màu vàng. Người áo xanh đứng cạnh cánh tủ lạnh đen đang mở, trên cánh có một tờ giấy vàng."
+      ],
+      "ground_truth": [
+        "09_1780.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS12",
+      "anchor": "09_2530.jpg",
+      "query": "Hai người đứng ở phía sau đảo bếp, người áo xám cúi làm đồ ăn ngay cạnh quả dứa, mép dưới ảnh lộ một vật tròn màu đen.",
+      "hints": [
+        "Có hai người đứng ở phía xa của đảo bếp.",
+        "Có hai người đứng ở phía xa của đảo bếp. Người bên phải mặc áo xám, cúi sát chỗ có quả dứa trên bàn.",
+        "Có hai người đứng ở phía xa của đảo bếp. Người bên phải mặc áo xám, cúi sát chỗ có quả dứa trên bàn. Một vật tròn màu đen bị cắt mất một phần ở mép dưới ảnh."
+      ],
+      "ground_truth": [
+        "09_2530.jpg",
+        "09_2535.jpg",
+        "09_2539.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS13",
+      "anchor": "09_2968.jpg",
+      "query": "Người áo len sọc ngang đứng gần ghế đỏ bên trái, cùng lúc người áo xám giơ tay bên đảo bếp.",
+      "hints": [
+        "Một người đứng gần ghế đỏ, một người ở đảo bếp.",
+        "Một người đứng gần ghế đỏ, một người ở đảo bếp. Người gần ghế mặc áo len có phần trên màu sáng và một dải sọc ngang.",
+        "Một người đứng gần ghế đỏ, một người ở đảo bếp. Người gần ghế mặc áo len có phần trên màu sáng và một dải sọc ngang. Người áo xám ở đầu phải của đảo bếp giơ một tay, gần chỗ để quả dứa."
+      ],
+      "ground_truth": [
+        "09_2968.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS14",
+      "anchor": "09_3260.jpg",
+      "query": "Người áo trắng đứng trên thảm đỏ phía trái đảo, đối diện người áo xanh đậm cạnh bếp đen. Lúc đó khoảng 10 giờ sáng.",
+      "hints": [
+        "Có vài người tụ quanh đảo bếp.",
+        "Có vài người tụ quanh đảo bếp. Người sát máy quay mặc áo trắng và đứng trên thảm đỏ phía trái.",
+        "Có vài người tụ quanh đảo bếp. Người sát máy quay mặc áo trắng và đứng trên thảm đỏ phía trái. Phía đối diện là người áo xanh đậm cạnh bếp đen, phía sau còn có người áo xám đứng gần ghế đỏ. Lúc đó khoảng 10 giờ sáng."
+      ],
+      "ground_truth": [
+        "09_3260.jpg",
+        "09_3252.jpg",
+        "09_3261.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS15",
+      "anchor": "10_263.jpg",
+      "query": "Hai người đứng cạnh dãy ghế đỏ ở cuối phòng, một người áo xanh nhạt sát cửa kính, đảo bếp phía trước không có ai đứng cạnh.",
+      "hints": [
+        "Có người ở khu ghế ngồi phía xa.",
+        "Có người ở khu ghế ngồi phía xa. Một người áo xanh nhạt đứng gần cửa kính sát mép trái ảnh.",
+        "Có người ở khu ghế ngồi phía xa. Một người áo xanh nhạt đứng gần cửa kính sát mép trái ảnh. Người còn lại mặc đồ tối đứng sát ghế đỏ. Khoảng sàn quanh đảo bếp ở tiền cảnh đang trống."
+      ],
+      "ground_truth": [
+        "10_263.jpg",
+        "10_265.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS16",
+      "anchor": "11_610.jpg",
+      "query": "Một nhóm người tụ kín lối đi bên trái đảo bếp, chiếc ghế đẩu phía phải đảo vẫn trống.",
+      "hints": [
+        "Có một nhóm người đứng sát nhau trong bếp.",
+        "Có một nhóm người đứng sát nhau trong bếp. Họ tập trung ở lối đi bên trái đảo, nhiều người quay lưng về phía máy quay.",
+        "Có một nhóm người đứng sát nhau trong bếp. Họ tập trung ở lối đi bên trái đảo, nhiều người quay lưng về phía máy quay. Một người mặc áo tối đứng sát thùng rác ở góc gần của đảo, phía dãy bếp đen vẫn thoáng."
+      ],
+      "ground_truth": [
+        "11_610.jpg",
+        "11_605.jpg",
+        "11_619.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS17",
+      "anchor": "11_898.jpg",
+      "query": "Người áo trắng đứng một mình ở đầu gần bên trái của đảo, phía sau có người áo xanh đậm và một người cúi thấp cạnh bếp.",
+      "hints": [
+        "Có một người đứng sát đầu đảo bếp.",
+        "Có một người đứng sát đầu đảo bếp. Người này mặc áo trắng, đứng ngay cạnh thảm đỏ và nhìn xuống mặt bàn.",
+        "Có một người đứng sát đầu đảo bếp. Người này mặc áo trắng, đứng ngay cạnh thảm đỏ và nhìn xuống mặt bàn. Bên kia đảo có người áo xanh đậm đứng thẳng, còn một người cúi thấp ở phía bếp đen."
+      ],
+      "ground_truth": [
+        "11_898.jpg",
+        "11_893.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS18",
+      "anchor": "11_1732.jpg",
+      "query": "Người áo xanh đậm đứng sát cánh cửa trắng đang mở, trước mặt là một người áo sơ mi xanh quay lưng về máy quay. Lúc đó khoảng 11 giờ rưỡi sáng.",
+      "hints": [
+        "Một cánh cửa trắng mở rộng ở bên phải khung hình.",
+        "Một cánh cửa trắng mở rộng ở bên phải khung hình. Người áo xanh đậm đứng sát cửa, ngay tiền cảnh.",
+        "Một cánh cửa trắng mở rộng ở bên phải khung hình. Người áo xanh đậm đứng sát cửa, ngay tiền cảnh. Một người áo sơ mi xanh quay lưng cạnh đảo, xa hơn có người áo sáng cúi bên bàn và người áo xám có sọc ngang đứng cạnh. Lúc đó khoảng 11 giờ rưỡi sáng."
+      ],
+      "ground_truth": [
+        "11_1732.jpg",
+        "11_1736.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS19",
+      "anchor": "11_2279.jpg",
+      "query": "Một người tóc dài mặc áo sáng đứng sau đảo bếp, dưới cụm đèn trắng, xung quanh vắng người.",
+      "hints": [
+        "Chỉ thấy một người trong bếp.",
+        "Chỉ thấy một người trong bếp. Người này tóc dài, mặc áo sáng và đứng phía xa của đảo bếp.",
+        "Chỉ thấy một người trong bếp. Người này tóc dài, mặc áo sáng và đứng phía xa của đảo bếp. Ở phía gần máy quay trên mặt đảo có vài chai màu xanh và một vật màu cam dựng đứng."
+      ],
+      "ground_truth": [
+        "11_2279.jpg",
+        "11_2273.jpg",
+        "11_2285.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS20",
+      "anchor": "11_3449.jpg",
+      "query": "Người mặc áo caro xám và quần sáng đi ngang đầu trái đảo bếp, người tóc dài áo sáng đứng phía đối diện.",
+      "hints": [
+        "Có hai người ở hai phía đảo bếp.",
+        "Có hai người ở hai phía đảo bếp. Người gần máy quay mặc áo caro xám, quần sáng, đang bước cạnh dãy ghế đẩu.",
+        "Có hai người ở hai phía đảo bếp. Người gần máy quay mặc áo caro xám, quần sáng, đang bước cạnh dãy ghế đẩu. Người tóc dài áo sáng đứng phía bên kia mặt đảo, dưới đèn trắng."
+      ],
+      "ground_truth": [
+        "11_3449.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS21",
+      "anchor": "12_195.jpg",
+      "query": "Người áo sơ mi xanh cầm một chiếc đĩa trắng bên dãy bếp đen, đối diện người tóc dài mặc áo sáng ở sau đảo.",
+      "hints": [
+        "Có hai người ở phía xa đảo bếp.",
+        "Có hai người ở phía xa đảo bếp. Người gần bếp đen mặc áo sơ mi xanh và cầm đĩa trắng trước bụng.",
+        "Có hai người ở phía xa đảo bếp. Người gần bếp đen mặc áo sơ mi xanh và cầm đĩa trắng trước bụng. Người còn lại tóc dài, áo sáng, đứng sau mặt đảo có một vật màu cam dựng đứng."
+      ],
+      "ground_truth": [
+        "12_195.jpg",
+        "12_181.jpg",
+        "12_191.jpg",
+        "12_196.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS22",
+      "anchor": "12_728.jpg",
+      "query": "Người áo xám thao tác ở đảo bếp, ở tiền cảnh có người cúi sau cánh tủ lạnh mở với hai tờ giấy màu khác nhau. Lúc đó là buổi trưa.",
+      "hints": [
+        "Có cánh tủ lạnh mở sát máy quay.",
+        "Có cánh tủ lạnh mở sát máy quay. Trên mặt cánh tủ có một tờ giấy vàng và một tờ giấy trắng.",
+        "Có cánh tủ lạnh mở sát máy quay. Trên mặt cánh tủ có một tờ giấy vàng và một tờ giấy trắng. Một người bị cánh tủ che gần hết, phía sau là người mặc áo xám cúi trước mặt đảo. Lúc đó là buổi trưa."
+      ],
+      "ground_truth": [
+        "12_728.jpg",
+        "12_724.jpg",
+        "12_725.jpg",
+        "12_736.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS23",
+      "anchor": "12_1025.jpg",
+      "query": "Người áo xám mặc quần jean đi về phía đảo, bên trái có người áo xanh cúi sát quầy nhỏ cạnh tường.",
+      "hints": [
+        "Có một người đang bước tới đảo bếp.",
+        "Có một người đang bước tới đảo bếp. Người này mặc áo xám và quần jean, quay lưng về phía máy quay.",
+        "Có một người đang bước tới đảo bếp. Người này mặc áo xám và quần jean, quay lưng về phía máy quay. Ở mép trái, một người áo xanh cúi về phía quầy thấp, gần tấm thảm đỏ."
+      ],
+      "ground_truth": [
+        "12_1025.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS24",
+      "anchor": "12_1539.jpg",
+      "query": "Hai người đứng sát nhau ở phía xa đảo bếp dưới đèn trắng, ngay phía trước họ có một chiếc đĩa trắng trên mặt bàn.",
+      "hints": [
+        "Có hai người đứng cạnh nhau sau đảo bếp.",
+        "Có hai người đứng cạnh nhau sau đảo bếp. Một người áo xanh đậm, người kia áo sơ mi xanh nhạt.",
+        "Có hai người đứng cạnh nhau sau đảo bếp. Một người áo xanh đậm, người kia áo sơ mi xanh nhạt. Bên gần máy quay có một đĩa trắng và thớt màu cam, hai đầu lối đi quanh đảo đều trống."
+      ],
+      "ground_truth": [
+        "12_1539.jpg",
+        "12_1533.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS25",
+      "anchor": "12_3253.jpg",
+      "query": "Hai người mặc áo xanh chuẩn bị đồ ở đảo, người áo xanh nhạt cúi phía gần bếp đen và phía trước có một tô thủy tinh lớn.",
+      "hints": [
+        "Có hai người đang làm đồ ăn ở đảo.",
+        "Có hai người đang làm đồ ăn ở đảo. Người phía phải mặc áo xanh nhạt và cúi đầu sát mặt đảo.",
+        "Có hai người đang làm đồ ăn ở đảo. Người phía phải mặc áo xanh nhạt và cúi đầu sát mặt đảo. Một tô thủy tinh lớn nằm trước người này, trong khi người áo xanh đậm đứng ở đầu đối diện dưới đèn."
+      ],
+      "ground_truth": [
+        "12_3253.jpg",
+        "12_3245.jpg",
+        "12_3247.jpg",
+        "12_3255.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS26",
+      "anchor": "13_324.jpg",
+      "query": "Người áo sơ mi xanh bưng tấm thớt đỏ cam ngang bụng khi đi ngang trước đảo bếp. Sau đó người áo xanh đi về phía dãy ghế đỏ bên trái.",
+      "hints": [
+        "Có người đang mang một tấm thớt.",
+        "Có người đang mang một tấm thớt. Tấm thớt màu đỏ cam được cầm ngang trước bụng.",
+        "Có người đang mang một tấm thớt. Tấm thớt màu đỏ cam được cầm ngang trước bụng. Người mang mặc áo sơ mi xanh và ở gần máy quay, phía sau là người áo caro đỏ cạnh đảo. Sau đó người áo xanh đi về phía dãy ghế đỏ bên trái."
+      ],
+      "ground_truth": [
+        "13_324.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS27",
+      "anchor": "13_990.jpg",
+      "query": "Người áo caro đỏ ngồi xổm trên thảm cạnh cửa phải, phía trái đảo bếp có người áo xanh đứng chuẩn bị đồ.",
+      "hints": [
+        "Có người ngồi xổm ở góc bếp.",
+        "Có người ngồi xổm ở góc bếp. Người này mặc áo caro đỏ, quay lưng và ở trên thảm đỏ cạnh cửa bên phải.",
+        "Có người ngồi xổm ở góc bếp. Người này mặc áo caro đỏ, quay lưng và ở trên thảm đỏ cạnh cửa bên phải. Ở đầu trái đảo có người mặc áo xanh, còn mép dưới ảnh có một đĩa đồ màu cam."
+      ],
+      "ground_truth": [
+        "13_990.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS28",
+      "anchor": "13_1801.jpg",
+      "query": "Người áo xanh đậm có chữ sau lưng đứng trước bếp đen, người áo xanh nhạt quay sang phía cửa sổ.",
+      "hints": [
+        "Hai người đứng ở hai vị trí khác nhau phía sau đảo.",
+        "Hai người đứng ở hai vị trí khác nhau phía sau đảo. Người áo xanh đậm quay lưng trước dãy bếp đen.",
+        "Hai người đứng ở hai vị trí khác nhau phía sau đảo. Người áo xanh đậm quay lưng trước dãy bếp đen. Người áo xanh nhạt đứng phía trái dưới đèn, sát mép dưới ảnh có đĩa đồ ăn màu cam."
+      ],
+      "ground_truth": [
+        "13_1801.jpg",
+        "13_1803.jpg",
+        "13_1808.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS29",
+      "anchor": "13_2610.jpg",
+      "query": "Người áo len vai trắng có sọc ngang đứng ở lối phải nhìn về hai người ở bếp, mép dưới ảnh có đĩa đồ ăn cam.",
+      "hints": [
+        "Có người đứng ở lối hẹp phía phải đảo bếp.",
+        "Có người đứng ở lối hẹp phía phải đảo bếp. Người đó quay lưng và mặc áo có phần vai sáng, thân tối với sọc ngang.",
+        "Có người đứng ở lối hẹp phía phải đảo bếp. Người đó quay lưng và mặc áo có phần vai sáng, thân tối với sọc ngang. Phía trước có người áo xanh đậm đứng ở bếp đen, dưới mép ảnh là đĩa đồ ăn màu cam."
+      ],
+      "ground_truth": [
+        "13_2610.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS30",
+      "anchor": "13_3258.jpg",
+      "query": "Người áo tối quần nâu đứng quay lưng ở đầu gần của đảo, đối diện hai người mặc áo xanh đang cúi trên bàn. Lúc đó khoảng 2 giờ chiều.",
+      "hints": [
+        "Có một người đứng ở đầu gần đảo bếp.",
+        "Có một người đứng ở đầu gần đảo bếp. Người đó mặc áo tối, quần nâu và có một dải đeo quanh đầu.",
+        "Có một người đứng ở đầu gần đảo bếp. Người đó mặc áo tối, quần nâu và có một dải đeo quanh đầu. Bên kia mặt đảo, người áo xanh nhạt và người áo xanh đậm đều nhìn xuống chỗ chuẩn bị đồ. Lúc đó khoảng 2 giờ chiều."
+      ],
+      "ground_truth": [
+        "13_3258.jpg",
+        "13_3255.jpg",
+        "13_3256.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS31",
+      "anchor": "14_1158.jpg",
+      "query": "Người áo xanh đứng khuất một phần ở mép trái và đưa cốc lên gần miệng, phần còn lại của bếp trống người.",
+      "hints": [
+        "Một người chỉ xuất hiện một phần ở mép ảnh.",
+        "Một người chỉ xuất hiện một phần ở mép ảnh. Người này mặc áo xanh, đứng sát mép trái và đưa một vật nhỏ lên gần miệng.",
+        "Một người chỉ xuất hiện một phần ở mép ảnh. Người này mặc áo xanh, đứng sát mép trái và đưa một vật nhỏ lên gần miệng. Trên đảo có nhiều đĩa và nồi, quanh bếp đen không có người nào khác."
+      ],
+      "ground_truth": [
+        "14_1158.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS32",
+      "anchor": "14_1525.jpg",
+      "query": "Một người mặc áo caro đứng một mình ở đầu trái đảo bếp, hai tay đưa về phía chai lọ trên mặt bàn.",
+      "hints": [
+        "Chỉ thấy một người quanh đảo bếp.",
+        "Chỉ thấy một người quanh đảo bếp. Người này mặc áo caro và quần màu sáng, đứng cạnh thảm đỏ bên trái.",
+        "Chỉ thấy một người quanh đảo bếp. Người này mặc áo caro và quần màu sáng, đứng cạnh thảm đỏ bên trái. Hai tay người đó ở phía đám chai lọ trên bàn. Bên phải mặt đảo có nhiều đĩa và nồi."
+      ],
+      "ground_truth": [
+        "14_1525.jpg",
+        "14_1537.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS33",
+      "anchor": "14_3113.jpg",
+      "query": "Người tóc dài áo sáng bước ngang đầu đảo gần máy quay, người áo xám đứng cạnh bếp đen và người áo xanh ở gần ghế đỏ.",
+      "hints": [
+        "Có một người đi ngang khu vực trước đảo.",
+        "Có một người đi ngang khu vực trước đảo. Người này tóc dài, mặc áo sáng và quần tối.",
+        "Có một người đi ngang khu vực trước đảo. Người này tóc dài, mặc áo sáng và quần tối. Phía phải người áo xám đứng gần bếp đen, phía trái người áo xanh đậm quay lưng cạnh ghế đỏ."
+      ],
+      "ground_truth": [
+        "14_3113.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS34",
+      "anchor": "14_3440.jpg",
+      "query": "Người áo xanh ngồi xổm giữ một vật tròn bên thùng rác, trong khi người áo xám cúi ở bồn rửa trên đảo. Sau đó người áo xanh đứng dậy cạnh bếp đen.",
+      "hints": [
+        "Một người ngồi xổm, một người đứng làm việc.",
+        "Một người ngồi xổm, một người đứng làm việc. Người ngồi mặc áo xanh, ở ngay bên cạnh thùng rác cuối đảo.",
+        "Một người ngồi xổm, một người đứng làm việc. Người ngồi mặc áo xanh, ở ngay bên cạnh thùng rác cuối đảo. Người đứng mặc áo xám và cúi ở bồn rửa, phía sau là dãy bếp đen. Sau đó người áo xanh đứng dậy cạnh bếp đen."
+      ],
+      "ground_truth": [
+        "14_3440.jpg",
+        "14_3443.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS35",
+      "anchor": "15_768.jpg",
+      "query": "Người áo xanh cầm ấm trắng bên đầu đảo, đối diện người áo xám đang thao tác ở bồn rửa.",
+      "hints": [
+        "Có hai người cùng thao tác ở đảo bếp.",
+        "Có hai người cùng thao tác ở đảo bếp. Người áo xanh ở gần thảm đỏ, cầm một chiếc ấm màu trắng.",
+        "Có hai người cùng thao tác ở đảo bếp. Người áo xanh ở gần thảm đỏ, cầm một chiếc ấm màu trắng. Đối diện là người áo xám nhìn xuống bồn rửa, phía trước có một vật tròn lớn viền tối."
+      ],
+      "ground_truth": [
+        "15_768.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS36",
+      "anchor": "15_1052.jpg",
+      "query": "Người áo xanh đậm ngồi xổm ở quầy thấp bên trái, còn người áo xám đứng trước bồn rửa trên đảo.",
+      "hints": [
+        "Có một người ngồi thấp trong bếp.",
+        "Có một người ngồi thấp trong bếp. Người đó mặc áo xanh đậm, ở sát quầy thấp bên trái và trên tấm thảm đỏ.",
+        "Có một người ngồi thấp trong bếp. Người đó mặc áo xanh đậm, ở sát quầy thấp bên trái và trên tấm thảm đỏ. Người áo xám đứng ở đầu bên kia của đảo, phía sau có khăn hồng treo trên bếp."
+      ],
+      "ground_truth": [
+        "15_1052.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS37",
+      "anchor": "15_1246.jpg",
+      "query": "Người áo xanh cúi sau đảo, bên trái chỉ lộ một đoạn áo caro, cạnh bếp đen có khăn hồng treo.",
+      "hints": [
+        "Có một người cúi xuống ở phía xa đảo bếp.",
+        "Có một người cúi xuống ở phía xa đảo bếp. Người cúi mặc áo xanh, đứng dưới đèn trắng.",
+        "Có một người cúi xuống ở phía xa đảo bếp. Người cúi mặc áo xanh, đứng dưới đèn trắng. Ở mép dưới bên trái lộ một phần người áo caro. Bên phải có khăn hồng trên tay nắm bếp."
+      ],
+      "ground_truth": [
+        "15_1246.jpg",
+        "15_1244.jpg",
+        "15_1248.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS38",
+      "anchor": "15_2730.jpg",
+      "query": "Người áo tối đeo băng trên đầu vươn tay về phía người áo len hai màu cạnh cửa, bên chân có người áo xanh ngồi xổm. Lúc đó là buổi chiều.",
+      "hints": [
+        "Có ba người tập trung ở đầu gần đảo.",
+        "Có ba người tập trung ở đầu gần đảo. Một người áo tối đeo băng trên đầu vươn tay về phía bên phải.",
+        "Có ba người tập trung ở đầu gần đảo. Một người áo tối đeo băng trên đầu vươn tay về phía bên phải. Người bên phải mặc áo vai sáng thân tối, còn người áo xanh ngồi xổm ngay cạnh chân đảo. Lúc đó là buổi chiều."
+      ],
+      "ground_truth": [
+        "15_2730.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS39",
+      "anchor": "16_188.jpg",
+      "query": "Người áo tối quần nâu đưa tay ra ở phía cửa sổ, cạnh hai người đứng gần bếp có khăn hồng.",
+      "hints": [
+        "Có người dang một tay ở phía xa khung hình.",
+        "Có người dang một tay ở phía xa khung hình. Người đó mặc áo tối và quần nâu, đứng gần dãy ghế đỏ.",
+        "Có người dang một tay ở phía xa khung hình. Người đó mặc áo tối và quần nâu, đứng gần dãy ghế đỏ. Một người áo sáng ở giữa và một người áo xám cạnh bếp đen có khăn hồng."
+      ],
+      "ground_truth": [
+        "16_188.jpg",
+        "16_189.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS40",
+      "anchor": "16_978.jpg",
+      "query": "Một người áo xám đứng một mình cúi thao tác ở góc đảo có đồ màu cam, khăn hồng treo ngay sau lưng.",
+      "hints": [
+        "Chỉ thấy một người làm việc trong bếp.",
+        "Chỉ thấy một người làm việc trong bếp. Người này mặc áo xám, cúi ở phía phải của đảo cạnh vật màu cam.",
+        "Chỉ thấy một người làm việc trong bếp. Người này mặc áo xám, cúi ở phía phải của đảo cạnh vật màu cam. Sau lưng là bếp đen treo khăn hồng, phía gần máy quay trên bàn có một tô sáng màu."
+      ],
+      "ground_truth": [
+        "16_978.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS41",
+      "anchor": "16_2197.jpg",
+      "query": "Người mặc áo len vai sáng quay lưng ở đầu gần đảo, người tóc dài áo đen đứng bên trái và hai người áo xám ở gần bếp.",
+      "hints": [
+        "Có người đứng ở cả hai phía đảo bếp.",
+        "Có người đứng ở cả hai phía đảo bếp. Người gần máy quay mặc áo len hai màu, còn ở bên trái là người tóc dài mặc áo đen.",
+        "Có người đứng ở cả hai phía đảo bếp. Người gần máy quay mặc áo len hai màu, còn ở bên trái là người tóc dài mặc áo đen. Người áo xanh đứng sau đảo, hai người mặc áo xám quay về phía bếp đen."
+      ],
+      "ground_truth": [
+        "16_2197.jpg",
+        "16_2198.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS42",
+      "anchor": "17_66.jpg",
+      "query": "Người áo len sọc ngang cúi gập người xuống góc gần của đảo bên thùng rác, phía phải có người áo caro đỏ đứng nhìn vào. Lúc đó khoảng 5 giờ chiều.",
+      "hints": [
+        "Có một người cúi sát cạnh đầu đảo bếp.",
+        "Có một người cúi sát cạnh đầu đảo bếp. Người này quay lưng, mặc áo có vai sáng và sọc ngang.",
+        "Có một người cúi sát cạnh đầu đảo bếp. Người này quay lưng, mặc áo có vai sáng và sọc ngang. Người áo caro đỏ đứng ở lối phải, người tóc dài áo tối đứng đối diện ở phía trái đảo. Lúc đó khoảng 5 giờ chiều."
+      ],
+      "ground_truth": [
+        "17_66.jpg",
+        "17_59.jpg",
+        "17_60.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS43",
+      "anchor": "17_1156.jpg",
+      "query": "Người áo đen đứng dang tay sát thùng rác dưới đảo, người áo len sọc ngang cúi về phía mặt bàn ở bên phải.",
+      "hints": [
+        "Có một người quay lưng ở đầu gần đảo.",
+        "Có một người quay lưng ở đầu gần đảo. Người này mặc áo đen, một tay đưa ngang và tay còn lại hạ sát thùng rác.",
+        "Có một người quay lưng ở đầu gần đảo. Người này mặc áo đen, một tay đưa ngang và tay còn lại hạ sát thùng rác. Phía phải có người mặc áo hai màu cúi gần mặt bàn, bên kia có người áo xanh dưới đèn."
+      ],
+      "ground_truth": [
+        "17_1156.jpg",
+        "17_1158.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS44",
+      "anchor": "17_2601.jpg",
+      "query": "Người áo sáng và quần jean bước ngang trước đảo bếp có tô trắng, người áo xanh đậm đứng cạnh bếp phía sau.",
+      "hints": [
+        "Có người đang bước qua lối trước đảo.",
+        "Có người đang bước qua lối trước đảo. Người này mặc áo dài tay sáng màu và quần jean, đang quay lưng về phía máy quay.",
+        "Có người đang bước qua lối trước đảo. Người này mặc áo dài tay sáng màu và quần jean, đang quay lưng về phía máy quay. Gần góc đảo có một tô trắng, người áo xanh đậm đứng phía sau gần bếp đen."
+      ],
+      "ground_truth": [
+        "17_2601.jpg",
+        "17_2592.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS45",
+      "anchor": "18_2483.jpg",
+      "query": "Người áo thun trắng đứng trên thảm đỏ bên phải, phía trước có tô trắng và đĩa nhỏ màu xanh trên góc đảo.",
+      "hints": [
+        "Một người đứng ở khoảng trống bên phải đảo.",
+        "Một người đứng ở khoảng trống bên phải đảo. Người này mặc áo thun trắng, quần tối và đứng sát thảm đỏ.",
+        "Một người đứng ở khoảng trống bên phải đảo. Người này mặc áo thun trắng, quần tối và đứng sát thảm đỏ. Trên góc đảo trước mặt có tô trắng và đĩa xanh, phía xa có người tóc dài cúi gần bếp."
+      ],
+      "ground_truth": [
+        "18_2483.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS46",
+      "anchor": "18_2857.jpg",
+      "query": "Người áo thun trắng cúi xuống cạnh thùng rác ở đầu đảo, gần tô trắng và đĩa xanh. Lúc đó khoảng 7 giờ tối.",
+      "hints": [
+        "Có người cúi thấp ở đầu phải đảo bếp.",
+        "Có người cúi thấp ở đầu phải đảo bếp. Người đó mặc áo thun trắng, quần tối và cúi ngay cạnh thùng rác.",
+        "Có người cúi thấp ở đầu phải đảo bếp. Người đó mặc áo thun trắng, quần tối và cúi ngay cạnh thùng rác. Trên mặt bàn sát người này có tô trắng và đĩa xanh, phía bếp còn có người tóc dài áo sáng. Lúc đó khoảng 7 giờ tối."
+      ],
+      "ground_truth": [
+        "18_2857.jpg",
+        "18_2855.jpg",
+        "18_2858.jpg",
+        "18_2859.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS47",
+      "anchor": "19_3.jpg",
+      "query": "Người áo caro cúi sâu vào hộc tủ mở bên trái đảo, trong lúc hai người áo trắng đứng phía bếp đen.",
+      "hints": [
+        "Có một hộc tủ mở ở phía bên trái.",
+        "Có một hộc tủ mở ở phía bên trái. Người mặc áo caro cúi xuống ngay trước hộc tủ.",
+        "Có một hộc tủ mở ở phía bên trái. Người mặc áo caro cúi xuống ngay trước hộc tủ. Bên kia đảo có hai người áo sáng đứng sát dãy bếp đen, một người tóc dài."
+      ],
+      "ground_truth": [
+        "19_3.jpg",
+        "18_3599.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS48",
+      "anchor": "19_3317.jpg",
+      "query": "Người tóc dài mặc áo sáng giơ tay ở đầu gần đảo, phía sau có người áo xanh cúi cạnh bếp và khăn hồng phủ lên tựa ghế.",
+      "hints": [
+        "Có một người tóc dài đứng ở đầu gần đảo.",
+        "Có một người tóc dài đứng ở đầu gần đảo. Người này mặc áo sáng và đưa một tay lên ngang mặt.",
+        "Có một người tóc dài đứng ở đầu gần đảo. Người này mặc áo sáng và đưa một tay lên ngang mặt. Một chiếc khăn hồng phủ lên tựa ghế đẩu ở phía trái, sau đảo có người áo xanh cúi thấp."
+      ],
+      "ground_truth": [
+        "19_3317.jpg",
+        "19_3322.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS49",
+      "anchor": "20_447.jpg",
+      "query": "Người phụ nữ tóc dài áo sáng duỗi tay chạm vào khung cửa bên phải, người mặc áo caro đứng ngay sau.",
+      "hints": [
+        "Có người vươn tay về phía cửa.",
+        "Có người vươn tay về phía cửa. Người đó tóc dài, mặc áo sáng và đứng sát cạnh phải ảnh.",
+        "Có người vươn tay về phía cửa. Người đó tóc dài, mặc áo sáng và đứng sát cạnh phải ảnh. Người mặc áo caro đứng ngay bên trái cô ấy, phía sau có người áo xám quay lưng trước bếp."
+      ],
+      "ground_truth": [
+        "20_447.jpg",
+        "20_437.jpg",
+        "20_439.jpg"
+      ],
+      "source": "native"
+    },
+    {
+      "id": "KIS50",
+      "anchor": "20_1790.jpg",
+      "query": "Nhiều người bưng đĩa quanh đảo, người áo tối bước trên thảm bên phải và người áo xám cầm đĩa ở góc gần bên trái. Lúc đó là buổi tối.",
+      "hints": [
+        "Có vài người cầm đĩa quanh đảo bếp.",
+        "Có vài người cầm đĩa quanh đảo bếp. Người áo tối cầm đĩa bước qua thảm đỏ ở bên phải.",
+        "Có vài người cầm đĩa quanh đảo bếp. Người áo tối cầm đĩa bước qua thảm đỏ ở bên phải. Người áo xám cũng cầm một đĩa ở góc dưới bên trái, còn người áo xanh đứng sát dãy ghế đẩu. Lúc đó là buổi tối."
+      ],
+      "ground_truth": [
+        "20_1790.jpg"
+      ],
+      "source": "native"
+    }
+  ]
+}

@@ -342,6 +342,7 @@ async def search(req: SearchRequest, request: Request):
             req.query or '. '.join(details), req.k, details, req.mode, req.conditions,
             original=(req.original_query or unquote(request.headers.get('x-search-original-query', ''))).strip(),
             original_weight=req.original_weight,
+            **({"temporal": req.temporal} if req.temporal else {}),
         )
         notice = None
         if req.mode == 'clip_region' and mode == 'clip':

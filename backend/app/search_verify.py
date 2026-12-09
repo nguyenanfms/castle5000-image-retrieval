@@ -302,17 +302,16 @@ class SearchVerifier:
 
     async def verify(self, query, details, conditions, image_ids, language="vi", limit=8):
         requirements = requirements_for(details, conditions, query)
-        key = (query, tuple(details), tuple(conditions), tuple(image_ids), limit, language)
+        # The limit is a cutoff in KIS rank, including when duplicates are skipped.
+        search_order = list(dict.fromkeys(image_ids[:limit]))
+        key = (query, tuple(details), tuple(conditions), tuple(search_order), limit, language)
         if key in self.cache:
             self.cache.move_to_end(key)
             return {**self.cache[key], "cache_hit": True}
-        search_order = list(image_ids)
         search_top = search_order[:3]
-        image_ids, reranked = await self.metadata_order(query, details, image_ids, max(limit * 2, 8))
+        image_ids, reranked = await self.metadata_order(query, details, search_order, limit)
         chosen, skipped = pick_diverse(image_ids, self.engine, limit)
-        # The search's own top 3 are always checked: the text-only metadata pick could leave the search's #1
-        # unchecked while deeper frames it chose were confirmed and moved above it.
-        chosen = list(dict.fromkeys(search_top + [x for x in chosen if x not in search_top]))[:max(limit, len(search_top))]
+        chosen = list(dict.fromkeys(search_top + chosen))
         started = time.perf_counter()
         deadline = time.monotonic() + float(getattr(self.settings, "search_verify_timeout_s", 40))
         batches = [chosen[i:i + 4] for i in range(0, len(chosen), 4)]

@@ -46,7 +46,7 @@ async def test_search_planner_uses_qa_keys_after_auth_error_and_caches_by_query(
 
     settings = Settings(_env_file=None, search_plan_api_key="planner-key", qa_provider="gemini",
                         gemini_api_keys=["planner-backup", "working-qa-key"])
-    planner = SearchPlanner(settings, transport=httpx.MockTransport(handler))
+    planner = SearchPlanner(settings, temporal=False, transport=httpx.MockTransport(handler))
     try:
         assert (await planner.plan("kitchen", "en")).global_query_en == "kitchen"
         await planner.plan("kitchen", "en")

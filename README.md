@@ -17,13 +17,15 @@ One diagram for the whole system. KIS turns the query into conditions and ranks 
 flowchart TB
     subgraph KIS["KIS · image search"]
         direction LR
-        K1["Query<br/>(VI or EN)"] --> K2["LLM reads the query:<br/>caption, details, conditions"]
-        K2 --> K3["SigLIP 2 vector:<br/>caption + typed words"]
-        K3 --> K4["Score all frames<br/>+ metadata match,<br/>one per event"]
+        K1["Query<br/>(VI or EN)"] --> K2["LLM extracts the scene,<br/>conditions and optional time cues"]
+        K2 --> K3["SigLIP 2 scores each frame<br/>with metadata matches"]
+        K3 --> KT["Add time score when enabled"]
+        KT --> K4["Keep one frame per event"]
         K4 --> K5["Region check of<br/>details and conditions"]
         K5 --> K6["Ranked frames<br/>(top 50)"]
-        K6 -->|"top frames"| K7["LLM checks frames:<br/>match, partial, reject"]
-        K7 --> K8["Results,<br/>matches first"]
+        K6 -->|"LLM filter on"| K7["LLM checks within original<br/>ranks 1 to N"]
+        K7 --> K8["Show matches first<br/>and hide rejected frames"]
+        K6 -->|"LLM filter off"| K9["Show original ranking"]
     end
     subgraph QA["QA · question answering"]
         direction LR
@@ -38,13 +40,15 @@ flowchart TB
     Q2 -->|"calls KIS with<br/>the scene part"| K2
     K6 -->|"frames in<br/>search order"| Q4
     Q2 -.->|"asked part"| Q4
-    D[("Frames, indexes,<br/>metadata")] -.-> K4
+    D[("Frames, indexes,<br/>metadata")] -.-> K3
+    D -.->|"capture times from filenames"| KT
     D -.-> R1
     K8 -->|"submit a frame"| X["DRES"]
+    K9 -->|"submit a frame"| X
     Q6 -->|"submit a short answer"| X
 ```
 
-- **KIS.** The LLM (Gemini) writes an English caption, detail phrases and conditions, cached per query. SigLIP 2 matches the caption blended with the typed words against every frame; metadata text matches are added, one frame per event is kept, and the region index checks the details and conditions. The optional LLM check reads the top frames (4 by default, always the search's top 3): matches move up, rejected frames fold away, and a frame from the same moment as a match shows "≈".
+- **KIS.** Gemini extracts the target scene, visual conditions and optional time cues. SigLIP 2 and metadata score each frame. When enabled, capture time, before/after evidence and event boundaries add to the score before one frame per event is selected. The region index then checks visual details and conditions. The optional LLM filter is limited to original ranks 1 through N (4 by default). Matches move up and rejected frames are hidden with their original ranks available in the UI.
 - **QA about one moment** (count, colour, action, yes or no). Only the scene part goes to KIS, exactly as if typed into the search tab, and QA skips the KIS check because it reads the frames itself. The first frame confirmed as the moment answers the asked part: a count covers everyone of that kind in the frame, and a yes or no question gets yes or no.
 - **Distinct people in the whole session.** This branch does not use KIS. The people list is saved in `runtime-data/qa-people-roster.json`, so the answer stays the same until that file is deleted; it can still be off by a few people, so check the tiles marked "nghi trùng".
 - **Most people at once.** Q&A reads the 16 frames the metadata marks as busiest and answers "at least N".
@@ -52,6 +56,24 @@ flowchart TB
 The [system diagrams](docs/so-do-he-thong/index.html) show the same paths in more detail (in Vietnamese).
 
 ## Set up and run
+
+### Thử truy vấn KIS có thời gian
+
+Bộ lập truy vấn mặc định nhận diện giờ, buổi, hành động trước/sau và ảnh đầu/cuối sự kiện. KIS dùng thời điểm từ tên ảnh và vector hiện có. QA dùng điểm thời gian khi gọi KIS để lấy bằng chứng. Có thể tắt bằng `SEARCH_TEMPORAL_ENABLED=false` trong `.env` rồi khởi động lại backend.
+
+Từ thư mục dự án, chạy `python -m tools.evaluate_kis_temporal --offline` để đánh giá trên đề thi bằng các gợi ý thời gian được trích cục bộ. Hai lượt dùng cùng mô tả cảnh và chỉ thay đổi việc cộng điểm thời gian. Báo cáo JSON ghi hạng đáp án chính thức, top 10 và ảnh bằng chứng trước/sau nếu tìm được.
+
+Để chạy đủ quy trình lúc thi, dùng `python -m tools.evaluate_kis_temporal --live-planner --verify-images 10 --output output/evaluation/kis-temporal-contest-verified10.json`. Chế độ này gửi truy vấn, ảnh ứng viên và các vùng cần đối chiếu tới nhà cung cấp LLM đã cấu hình. Dùng `--resume` với cùng cấu hình để tiếp tục từ báo cáo đang chạy dở.
+
+`Hit@10`, `Hit@50` và `Hit@100` là tỷ lệ truy vấn có ít nhất một ảnh đáp án trong số kết quả tương ứng. Khi bật kiểm chứng ảnh, công cụ kiểm trong 50 ảnh đầu và bổ sung các ảnh tiếp theo từ bộ xếp hạng cục bộ để tính `Hit@100`.
+
+Để đo bộ 50 câu tổng hợp với Gemini tách truy vấn và tắt kiểm chứng ảnh, chạy:
+
+```powershell
+python -m tools.evaluate_kis_temporal --live-planner --dataset experiments/evaluation/kis_castle5000_50.json --output output/evaluation/kis50-llm-planner-no-verify.json
+```
+
+Lượt đo trên 5.000 ảnh đạt Hit@10/50/100 lần lượt 26/40/50% khi tắt xử lý thời gian và 28/44/54% khi bật. Cả ba độ đo được tính từ cùng danh sách 100 ảnh của mỗi cấu hình.
 
 ### 1. Requirements
 
@@ -182,7 +204,7 @@ To time a question again, change a word or clear the matching cache.
 
 The search history (`output/search-history.sqlite3`, about 1 MB a day of heavy use) keeps everything by default. Set `SEARCH_HISTORY_KEEP_DAYS=7` in `.env` to keep only the last 7 days; old entries are removed once a day, except searches you graded in **Nhật ký** (they feed MRR and Hit@K). `output/qa-api.log` already rotates at 3 × 2 MB.
 
-Search uses both the planner's English sentence and the words you typed (`SEARCH_ORIGINAL_WEIGHT=0.5`), so a slightly different wording moves the results less. Gemini's check of the top frames always includes the search's own top 3.
+Search blends the planner's English caption and the typed query (`SEARCH_ORIGINAL_WEIGHT=0.5`) for queries without a time plan. A time plan scores the target caption and temporal evidence separately. The optional Gemini filter checks within the first N original results.
 
 When you have already found the frame in the search tab, open it and use **Hỏi về ảnh này**: QA then answers about that frame only. A free QA question reads frames in the search tab's order and answers from the first one it confirms shows the moment (`QA_SCENE_CHOICE=search_order`, the default). `best_match` instead compares the frames side by side and picks the one closest to the description word for word. When the description is loose, the reader can still reject the frame you know is right.
 
