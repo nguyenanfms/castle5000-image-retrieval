@@ -1,0 +1,31 @@
+{
+ "frame_type": "scene",
+ "lighting": "night_artificial",
+ "caption": "Six people prepare food in a kitchen at night. A man in a dark sweater with white and brown horizontal stripes works at the island sink while a woman with long black hair in a black top and brown trousers cuts food beside him. A man in a gray shirt stands at the stove with a large pot.",
+ "activity": "several people preparing food together",
+ "people_count_estimate": 6,
+ "people": [
+  {"description": "man in a dark sweater with white and brown horizontal stripes", "position": "at the kitchen island sink, back to the camera", "posture": "standing", "action": "washing or preparing food at the sink", "holding": [], "upper_clothing": "dark sweater with white and brown horizontal stripes", "lower_clothing": "dark jeans", "headwear": "head-mounted camera", "partly_visible": false},
+  {"description": "woman with long black hair in a black top and brown trousers", "position": "at the end of the kitchen island", "posture": "standing", "action": "cutting food on a cutting board", "holding": ["knife"], "upper_clothing": "black long-sleeved top", "lower_clothing": "brown trousers and white sneakers", "headwear": "head-mounted camera", "partly_visible": false},
+  {"description": "man in a gray shirt and gray trousers", "position": "at the stove", "posture": "standing", "action": "cooking at the stove", "holding": [], "upper_clothing": "gray long-sleeved shirt", "lower_clothing": "gray trousers", "headwear": "head-mounted camera", "partly_visible": false},
+  {"description": "man in a blue sports shirt", "position": "behind the kitchen island", "posture": "standing", "action": "preparing food on the island", "holding": [], "upper_clothing": "blue sports shirt with white details", "lower_clothing": "", "headwear": "head-mounted camera", "partly_visible": true},
+  {"description": "man in a white long-sleeved shirt", "position": "at the far end of the island near the living room", "posture": "standing", "action": "preparing food", "holding": [], "upper_clothing": "white long-sleeved shirt", "lower_clothing": "", "headwear": "head-mounted camera", "partly_visible": true},
+  {"description": "man with glasses in a red plaid shirt", "position": "near the doorway to the living room", "posture": "standing", "action": "standing and watching", "holding": [], "upper_clothing": "red and blue plaid shirt", "lower_clothing": "dark trousers", "headwear": "head-mounted camera", "partly_visible": false}
+ ],
+ "objects": [
+  {"name": "pineapple", "count": 2, "location": "on the kitchen island", "state": ""},
+  {"name": "bananas", "count": null, "location": "on the kitchen island", "state": ""},
+  {"name": "large steel pot", "count": 1, "location": "on the stove", "state": ""},
+  {"name": "red checkered towel", "count": 1, "location": "on the oven handle", "state": "hanging"},
+  {"name": "pink towel", "count": 1, "location": "on the oven handle", "state": "hanging"},
+  {"name": "black trash bins", "count": 2, "location": "at the end of the island", "state": ""},
+  {"name": "aluminium tray", "count": 1, "location": "on the floor near the camera", "state": ""}
+ ],
+ "states": [
+  {"thing": "lights", "state": "on"},
+  {"thing": "oven door", "state": "closed"},
+  {"thing": "refrigerator door", "state": "not visible"}
+ ],
+ "visible_text": [],
+ "distinctive_details": ["man in a horizontally striped sweater at the island sink", "six people in the kitchen at once"]
+}

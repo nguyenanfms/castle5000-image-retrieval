@@ -1,0 +1,29 @@
+{
+  "note": "KIS-style queries written by looking at each image only (its metadata was not read). Random sample, seed 20261123; empty-kitchen frames dropped because hundreds of frames look the same. A result counts as a hit when it is the anchor or a frame of the same hour within 15 seconds (frames are ~7 s apart).",
+  "queries": [
+    {"anchor": "08_3049.jpg", "query": "Six people in the kitchen: a woman with long blond hair washes something at the sink, a man in a plaid shirt stands near the sofa by the window, a man in a white shirt works at the stove."},
+    {"anchor": "08_961.jpg", "query": "A man in a navy hoodie with an orange logo and a man in a blue sweater walk across the floor near the island; colourful shopping bags lie on the floor in front."},
+    {"anchor": "09_1899.jpg", "query": "Two men: a bald man in a grey sweater with a head-mounted camera stands by the island looking down, another man in a blue shirt stands near the window holding a red cup."},
+    {"anchor": "09_2830.jpg", "query": "A man in a dark hoodie with a head-mounted camera stands on the red mat near the counter looking down, while a man in a grey sweater washes something at the sink."},
+    {"anchor": "09_644.jpg", "query": "A single man in a blue shirt and jeans stands at the stove with his back to the camera, cooking; nobody else in the kitchen."},
+    {"anchor": "11_2630.jpg", "query": "A man in a red plaid shirt leans on the island, a woman in black holding a white teddy bear stands behind, and a man in a grey sweater works at the sink."},
+    {"anchor": "11_3509.jpg", "query": "Two men stand together behind the island near the pendant lights, one with curly hair and a head-mounted camera reading a box, the other in a blue shirt."},
+    {"anchor": "12_1222.jpg", "query": "A man in a blue shirt pours from a kettle at the side counter on the left while a man in a blue sports jersey with an apron rinses a glass bowl at the sink."},
+    {"anchor": "12_1969.jpg", "query": "Five men around the island chopping food; one in a blue jersey with an apron cuts on a board, a glass bowl and a yellow sponge on the counter."},
+    {"anchor": "13_1286.jpg", "query": "A man in a red plaid shirt cuts vegetables at the island, a man in a blue shirt stands at the left end of the island, a man in a navy apron cooks at the stove; a tray of orange food on the floor."},
+    {"anchor": "13_521.jpg", "query": "A man in a blue shirt carries a pot of green broccoli across the kitchen past a man in a plaid shirt, while a man in a blue jersey cooks behind the island."},
+    {"anchor": "13_555.jpg", "query": "A man in a red plaid shirt with his back to the camera stands at the island facing a man in a blue shirt working at the sink; a man in a blue jersey behind them."},
+    {"anchor": "14_1265.jpg", "query": "A man in a dark blue shirt with a head-mounted camera walks across the kitchen floor toward the camera; large metal pots on the island."},
+    {"anchor": "15_1002.jpg", "query": "Two men at the sink end of the island: one in a blue jersey holds up a pink and white towel, the other in a grey shirt with a head-mounted camera washes dishes."},
+    {"anchor": "15_2146.jpg", "query": "A man opens a white glass-panelled cupboard door on the far left while a man in a grey shirt washes up at the sink."},
+    {"anchor": "16_1290.jpg", "query": "One man in a blue jersey and black cap stands alone in the back corner of the kitchen near the window."},
+    {"anchor": "16_2092.jpg", "query": "A woman in a black top holding a teddy bear and a man in a blue jersey prepare food at the island, while two men talk near the counter on the right."},
+    {"anchor": "17_1037.jpg", "query": "Five people standing around the island at night: a man in a blue jersey with a head-mounted camera at the sink, a woman in black at the stove, a man in a striped sweater on the far right."},
+    {"anchor": "17_838.jpg", "query": "A man in a cream sweater with brown stripes hands something to a woman sitting at the island, a man with a head-mounted camera holds a red mug in the foreground."},
+    {"anchor": "18_2692.jpg", "query": "A tall man in a white t-shirt and a woman with long black hair in a white top and brown leggings cook together at the stove."},
+    {"anchor": "19_2473.jpg", "query": "A woman with long black hair in a white top mixes something in a bowl at the island while a man in a plaid shirt eats, and a man in a white shirt with a head-mounted camera stands in the foreground."},
+    {"anchor": "19_806.jpg", "query": "A man in a blue jersey walks into the kitchen from the left while a woman in a white top and a man in a white t-shirt cook at the stove."},
+    {"anchor": "20_1165.jpg", "query": "A young man in a cream sweater with brown stripes stands at the island near the sink, two people sit on the sofa area on the left, a glass baking dish on the counter."},
+    {"anchor": "20_184.jpg", "query": "A man in a blue jersey with a head-mounted camera bends over in the foreground close to the camera, while two men stand at the stove in the back."}
+  ]
+}

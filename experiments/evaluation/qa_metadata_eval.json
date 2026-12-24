@@ -1,0 +1,158 @@
+{
+  "note": "QA questions in the three forms the competition uses (whole-session count, a described scene then a question, how many people are there). Answers read off the anchor image by eye; a frame within 15 s of the anchor shows the same scene. Counts allow +-1 because people at the frame edges are easy to miss or double.",
+  "questions": [
+    {
+      "id": "scene-count-1",
+      "anchor": "13_521.jpg",
+      "question": "Trong ảnh có một người đàn ông mặc áo sơ mi xanh đang bê một nồi bông cải xanh đi ngang qua bếp. Có bao nhiêu người đang ở đó?",
+      "answer": "4",
+      "kind": "count",
+      "tolerance": 1
+    },
+    {
+      "id": "scene-count-2",
+      "anchor": "16_2092.jpg",
+      "question": "Trong ảnh có một người phụ nữ áo đen ôm gấu bông trắng và một người đàn ông mặc áo đấu màu xanh đang chuẩn bị đồ ăn ở đảo bếp. Có bao nhiêu người đang ở đó?",
+      "answer": "5",
+      "kind": "count",
+      "tolerance": 1
+    },
+    {
+      "id": "scene-count-3",
+      "anchor": "09_644.jpg",
+      "question": "Trong ảnh có một người đàn ông mặc áo sơ mi xanh và quần jean đứng nấu ăn ở bếp, quay lưng về phía camera. Có bao nhiêu người trong bếp lúc đó?",
+      "answer": "1",
+      "kind": "count",
+      "tolerance": 0
+    },
+    {
+      "id": "scene-count-4",
+      "anchor": "08_353.jpg",
+      "question": "Trong ảnh có một người cầm máy tính đưa thẳng vào camera, có tổng bao nhiêu người?",
+      "answer": "5",
+      "kind": "count",
+      "tolerance": 1,
+      "note": "'tổng' inside a described scene means everyone in that frame, not the whole session."
+    },
+    {
+      "id": "scene-attr-1",
+      "anchor": "18_2692.jpg",
+      "question": "Trong ảnh có một người đàn ông cao mặc áo phông trắng và một người phụ nữ tóc đen dài đang cùng nấu ăn ở bếp. Người phụ nữ mặc quần màu gì?",
+      "answer": "nâu",
+      "accept": [
+        "nâu",
+        "brown"
+      ],
+      "kind": "text"
+    },
+    {
+      "id": "scene-attr-2",
+      "anchor": "15_2146.jpg",
+      "question": "Trong ảnh có một người đang mở cánh tủ kính màu trắng ở phía bên trái. Người đang rửa đồ ở bồn mặc áo màu gì?",
+      "answer": "xám",
+      "accept": [
+        "xám",
+        "ghi",
+        "gray",
+        "grey"
+      ],
+      "kind": "text"
+    },
+    {
+      "id": "scene-attr-3",
+      "anchor": "17_838.jpg",
+      "question": "Trong ảnh có một người đàn ông mặc áo len màu kem có sọc nâu đang đưa đồ cho một người phụ nữ ngồi ở đảo bếp. Người đàn ông đứng ở góc dưới bên trái đang cầm cốc màu gì?",
+      "answer": "đỏ",
+      "accept": [
+        "đỏ",
+        "red"
+      ],
+      "kind": "text"
+    },
+    {
+      "id": "scene-object-1",
+      "anchor": "13_521.jpg",
+      "question": "Trong ảnh có một người đàn ông mặc áo sơ mi xanh đi ngang qua bếp, cạnh một người mặc áo kẻ ca rô đỏ. Người đàn ông áo sơ mi xanh đang cầm gì?",
+      "answer": "nồi bông cải xanh",
+      "accept": [
+        "nồi",
+        "bông cải",
+        "súp lơ",
+        "broccoli",
+        "pot",
+        "rau"
+      ],
+      "kind": "text"
+    },
+    {
+      "id": "scene-action-1",
+      "anchor": "12_1222.jpg",
+      "question": "Trong ảnh có một người đàn ông mặc áo đấu màu xanh đeo tạp dề đang rửa bát tô thủy tinh ở bồn rửa. Người đàn ông mặc áo sơ mi xanh ở quầy bên trái đang làm gì?",
+      "answer": "rót nước từ ấm",
+      "accept": [
+        "ấm",
+        "rót",
+        "kettle",
+        "pour",
+        "đun nước"
+      ],
+      "kind": "text"
+    },
+    {
+      "id": "scene-attr-4",
+      "anchor": "16_2092.jpg",
+      "question": "Trong ảnh có một người phụ nữ áo đen đứng ở đảo bếp cạnh một người đàn ông mặc áo đấu màu xanh đang chuẩn bị đồ ăn. Người phụ nữ đang ôm con gấu bông màu gì?",
+      "answer": "trắng",
+      "accept": [
+        "trắng",
+        "white"
+      ],
+      "kind": "text"
+    },
+    {
+      "id": "scene-object-2",
+      "anchor": "15_1002.jpg",
+      "question": "Trong ảnh có hai người đàn ông đứng ở đầu đảo bếp gần bồn rửa: một người mặc áo đấu màu xanh, một người mặc áo xám đeo camera trên đầu đang rửa bát. Người mặc áo đấu xanh đang cầm vật gì?",
+      "answer": "khăn",
+      "accept": [
+        "khăn",
+        "towel",
+        "giẻ"
+      ],
+      "kind": "text"
+    },
+    {
+      "id": "scene-yesno-1",
+      "anchor": "09_644.jpg",
+      "question": "Trong ảnh có một người đàn ông mặc áo sơ mi xanh và quần jean đang đứng nấu ăn ở bếp, quay lưng về phía camera. Lúc đó có người nào khác trong bếp không?",
+      "answer": "không",
+      "accept": [
+        "không có",
+        "không,",
+        "không.",
+        "no one",
+        "nobody",
+        "chỉ có một",
+        "chỉ có 1",
+        "một mình"
+      ],
+      "kind": "text"
+    },
+    {
+      "id": "corpus-max",
+      "anchor": "08_1013.jpg",
+      "question": "Trong buổi thu dữ liệu, có tối đa bao nhiêu người cùng xuất hiện trong bếp một lúc?",
+      "answer": "10",
+      "kind": "count",
+      "tolerance": 1
+    },
+    {
+      "id": "session-people",
+      "anchor": null,
+      "question": "Có bao nhiêu người tham gia buổi thu dữ liệu này?",
+      "answer": null,
+      "kind": "open",
+      "note": "No verified total. At least 10 (08_1013 shows 10 at once); the 30 sampled frames suggest roughly 15-18."
+    }
+  ]
+}

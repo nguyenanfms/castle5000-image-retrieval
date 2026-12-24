@@ -1,0 +1,4 @@
+-r requirements.txt
+transformers>=4.57.6,<5
+psutil>=5.9
+onnxruntime>=1.18

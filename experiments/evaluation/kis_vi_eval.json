@@ -1,0 +1,215 @@
+{
+ "note": "Vietnamese KIS queries with ground-truth anchors: 24 translated from kis_metadata_eval.json, the rest written by the team (QA scene descriptions, the cutting-board query). A hit is the anchor or a frame of the same hour within 15 s.",
+ "queries": [
+  {
+   "id": "vi-en-0",
+   "anchor": "08_3049.jpg",
+   "query": "Sáu người trong bếp: một người phụ nữ tóc vàng dài đang rửa gì đó ở bồn rửa, một người đàn ông áo sơ mi kẻ caro đứng gần ghế sofa cạnh cửa sổ, một người đàn ông áo trắng đang nấu ở bếp.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-1",
+   "anchor": "08_961.jpg",
+   "query": "Một người đàn ông mặc áo hoodie xanh navy có logo màu cam và một người đàn ông mặc áo len xanh dương đi ngang sàn gần đảo bếp; phía trước có mấy túi mua sắm nhiều màu trên sàn.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-2",
+   "anchor": "09_1899.jpg",
+   "query": "Hai người đàn ông: một người hói đầu mặc áo len xám đeo camera trên đầu đứng cạnh đảo bếp nhìn xuống, người kia mặc áo sơ mi xanh đứng gần cửa sổ cầm cốc đỏ.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-3",
+   "anchor": "09_2830.jpg",
+   "query": "Một người đàn ông mặc hoodie tối màu đeo camera trên đầu đứng trên tấm thảm đỏ gần quầy bếp nhìn xuống, trong khi một người đàn ông mặc áo len xám đang rửa gì đó ở bồn rửa.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-4",
+   "anchor": "09_644.jpg",
+   "query": "Một người đàn ông duy nhất mặc áo sơ mi xanh và quần jean đứng nấu ăn ở bếp, quay lưng về phía camera; không có ai khác trong bếp.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-5",
+   "anchor": "11_2630.jpg",
+   "query": "Một người đàn ông áo sơ mi caro đỏ tựa vào đảo bếp, một người phụ nữ mặc đồ đen ôm gấu bông trắng đứng phía sau, và một người đàn ông áo len xám đang làm việc ở bồn rửa.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-6",
+   "anchor": "11_3509.jpg",
+   "query": "Hai người đàn ông đứng cạnh nhau sau đảo bếp gần đèn thả, một người tóc xoăn đeo camera trên đầu đang đọc một cái hộp, người kia mặc áo sơ mi xanh.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-7",
+   "anchor": "12_1222.jpg",
+   "query": "Một người đàn ông áo sơ mi xanh đang rót nước từ ấm ở quầy bên trái, trong khi một người mặc áo đấu thể thao xanh đeo tạp dề đang tráng tô thủy tinh ở bồn rửa.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-8",
+   "anchor": "12_1969.jpg",
+   "query": "Năm người đàn ông quanh đảo bếp đang thái đồ ăn; một người mặc áo đấu xanh đeo tạp dề đang cắt trên thớt, trên quầy có tô thủy tinh và miếng bọt biển màu vàng.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-9",
+   "anchor": "13_1286.jpg",
+   "query": "Một người đàn ông áo caro đỏ cắt rau ở đảo bếp, một người áo sơ mi xanh đứng ở đầu trái đảo bếp, một người đeo tạp dề xanh navy nấu ở bếp; dưới sàn có khay đồ ăn màu cam.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-10",
+   "anchor": "13_521.jpg",
+   "query": "Một người đàn ông áo sơ mi xanh bê nồi bông cải xanh đi ngang bếp qua chỗ một người áo caro, trong khi một người mặc áo đấu xanh nấu ăn phía sau đảo bếp.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-11",
+   "anchor": "13_555.jpg",
+   "query": "Một người đàn ông áo caro đỏ quay lưng về phía camera đứng ở đảo bếp đối diện một người áo sơ mi xanh đang làm ở bồn rửa; phía sau họ có một người mặc áo đấu xanh.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-12",
+   "anchor": "14_1265.jpg",
+   "query": "Một người đàn ông áo sơ mi xanh đậm đeo camera trên đầu đi ngang sàn bếp về phía camera; trên đảo bếp có mấy nồi kim loại lớn.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-13",
+   "anchor": "15_1002.jpg",
+   "query": "Hai người đàn ông ở đầu đảo bếp chỗ bồn rửa: một người mặc áo đấu xanh giơ một chiếc khăn hồng trắng, người kia mặc áo xám đeo camera trên đầu đang rửa bát.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-14",
+   "anchor": "15_2146.jpg",
+   "query": "Một người đàn ông mở cánh tủ kính màu trắng ở phía bên trái xa, trong khi một người áo xám đang rửa bát ở bồn rửa.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-15",
+   "anchor": "16_1290.jpg",
+   "query": "Một người đàn ông mặc áo đấu xanh đội mũ lưỡi trai đen đứng một mình ở góc trong cùng của bếp gần cửa sổ.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-16",
+   "anchor": "16_2092.jpg",
+   "query": "Một người phụ nữ áo đen ôm gấu bông và một người đàn ông mặc áo đấu xanh đang chuẩn bị đồ ăn ở đảo bếp, trong khi hai người đàn ông nói chuyện gần quầy bên phải.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-17",
+   "anchor": "17_1037.jpg",
+   "query": "Năm người đứng quanh đảo bếp vào buổi tối: một người mặc áo đấu xanh đeo camera trên đầu ở bồn rửa, một người phụ nữ mặc đồ đen ở bếp nấu, một người mặc áo len sọc ở phía bên phải.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-18",
+   "anchor": "17_838.jpg",
+   "query": "Một người đàn ông mặc áo len màu kem có sọc nâu đưa đồ cho một người phụ nữ ngồi ở đảo bếp, một người đeo camera trên đầu cầm cốc đỏ ở phía trước.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-19",
+   "anchor": "18_2692.jpg",
+   "query": "Một người đàn ông cao mặc áo phông trắng và một người phụ nữ tóc đen dài mặc áo trắng quần legging nâu cùng nấu ăn ở bếp.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-20",
+   "anchor": "19_2473.jpg",
+   "query": "Một người phụ nữ tóc đen dài mặc áo trắng đang trộn gì đó trong tô ở đảo bếp trong khi một người áo caro đang ăn, và một người đàn ông áo trắng đeo camera trên đầu đứng ở phía trước.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-21",
+   "anchor": "19_806.jpg",
+   "query": "Một người đàn ông mặc áo đấu xanh đi vào bếp từ bên trái trong khi một người phụ nữ áo trắng và một người đàn ông áo phông trắng nấu ăn ở bếp.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-22",
+   "anchor": "20_1165.jpg",
+   "query": "Một chàng trai trẻ mặc áo len màu kem có sọc nâu đứng ở đảo bếp gần bồn rửa, hai người ngồi ở khu sofa bên trái, trên quầy có một khay nướng bằng thủy tinh.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-en-23",
+   "anchor": "20_184.jpg",
+   "query": "Một người đàn ông mặc áo đấu xanh đeo camera trên đầu cúi người ở phía trước sát camera, trong khi hai người đàn ông đứng ở bếp phía sau.",
+   "source": "translated"
+  },
+  {
+   "id": "vi-scene-count-1",
+   "anchor": "13_521.jpg",
+   "query": "Một người đàn ông mặc áo sơ mi xanh đang bê một nồi bông cải xanh đi ngang qua bếp.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-count-2",
+   "anchor": "16_2092.jpg",
+   "query": "Một người phụ nữ áo đen ôm gấu bông trắng và một người đàn ông mặc áo đấu màu xanh đang chuẩn bị đồ ăn ở đảo bếp.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-count-3",
+   "anchor": "09_644.jpg",
+   "query": "Một người đàn ông mặc áo sơ mi xanh và quần jean đứng nấu ăn ở bếp, quay lưng về phía camera.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-attr-1",
+   "anchor": "18_2692.jpg",
+   "query": "Một người đàn ông cao mặc áo phông trắng và một người phụ nữ tóc đen dài đang cùng nấu ăn ở bếp.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-attr-2",
+   "anchor": "15_2146.jpg",
+   "query": "Một người đang mở cánh tủ kính màu trắng ở phía bên trái.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-attr-3",
+   "anchor": "17_838.jpg",
+   "query": "Một người đàn ông mặc áo len màu kem có sọc nâu đang đưa đồ cho một người phụ nữ ngồi ở đảo bếp.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-object-1",
+   "anchor": "13_521.jpg",
+   "query": "Một người đàn ông mặc áo sơ mi xanh đi ngang qua bếp, cạnh một người mặc áo kẻ ca rô đỏ.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-action-1",
+   "anchor": "12_1222.jpg",
+   "query": "Một người đàn ông mặc áo đấu màu xanh đeo tạp dề đang rửa bát tô thủy tinh ở bồn rửa.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-attr-4",
+   "anchor": "16_2092.jpg",
+   "query": "Một người phụ nữ áo đen đứng ở đảo bếp cạnh một người đàn ông mặc áo đấu màu xanh đang chuẩn bị đồ ăn.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-object-2",
+   "anchor": "15_1002.jpg",
+   "query": "Hai người đàn ông đứng ở đầu đảo bếp gần bồn rửa: một người mặc áo đấu màu xanh, một người mặc áo xám đeo camera trên đầu đang rửa bát.",
+   "source": "native"
+  },
+  {
+   "id": "vi-scene-yesno-1",
+   "anchor": "09_644.jpg",
+   "query": "Một người đàn ông mặc áo sơ mi xanh và quần jean đang đứng nấu ăn ở bếp, quay lưng về phía camera.",
+   "source": "native"
+  }
+ ]
+}

@@ -170,6 +170,39 @@ Open the search page, choose **DRES**, sign in with the account the organizers g
 
 Ollama is found on its own: the dialog checks the URL in `.env`, then `OLLAMA_HOST`, then `127.0.0.1:11434`, lists the installed models (models that read images first, which QA needs) and fills in the model and base URL when you pick Ollama. To use it, install [Ollama](https://ollama.com/download), run `ollama pull qwen2.5vl:7b`, and reopen the dialog.
 
+### 7. Rebuild the indexes (optional)
+
+The archives already contain every index, so you only need this after changing the images. `--prepare` puts the images in `runtime-data/images/`.
+
+Whole-image index (writes `data/index.faiss`, `data/ids.json` and thumbnails):
+
+```sh
+python tools/build_index.py --images-dir runtime-data/images --out-dir data --model ViT-SO400M-16-SigLIP2-384 --pretrained webli
+```
+
+A CPU needs hours for 5,000 images. [`Castle5000_SigLIP_Index.ipynb`](notebooks/Castle5000_SigLIP_Index.ipynb) builds the same index on a Kaggle GPU.
+
+The region index holds 160,000 boxes and needs a GPU. Run [`Castle5000_SigLIP_Regions.ipynb`](notebooks/Castle5000_SigLIP_Regions.ipynb) on Kaggle; its first cell lists the inputs. `tools/build_region_index.py` builds the older CLIP region index and needs `requirements-regions.txt`.
+
+`python tools/package_release.py` packs the new files into `runtime/castle5000-siglip2.zip`.
+
+### 8. Evaluate and test
+
+Recompute P@K, R@K, MAP, MRR, nDCG and Hit@K from the saved run on the 50 KIS queries. This needs no model, key or GPU:
+
+```sh
+python tools/recompute_kis_metrics.py
+```
+
+`before` is the run with temporal scoring off and `after` is the run with it on. To repeat the run itself with Gemini, use the `evaluate_kis_temporal` command [above](#thử-truy-vấn-kis-có-thời-gian). Pass another `--output` path to keep the saved run.
+
+Run the tests:
+
+```sh
+pip install -r requirements-regions.txt
+python -m pytest backend/tests
+```
+
 ## Asking questions
 
 | Question form | Example | What the app does |
@@ -230,6 +263,10 @@ For the competition server, see step 5.
 | `runtime-data/` | What the app reads, extracted from the two archives: `images/`, `thumbs/`, `index.faiss`, `regions-siglip2/`, and the image metadata in one file, `image-metadata/metadata.jsonl` |
 | [`tools/start_local.py`](tools/start_local.py) | Local startup and archive extraction. Pass `--prepare` to extract the data without starting the app. |
 | [`tools/package_release.py`](tools/package_release.py) | Rebuilds runtime archives from prepared data |
+| [`experiments/evaluation/`](experiments/evaluation/) | Query sets with accepted frame IDs, including the 50 KIS queries, and the evaluation protocol |
+| [`output/evaluation/kis50-llm-planner-no-verify.json`](output/evaluation/kis50-llm-planner-no-verify.json) | Saved top 100 for the 50 queries, with temporal scoring off and on |
+| [`notebooks/`](notebooks/) | Kaggle and Colab notebooks that build the indexes, and the earlier RegionCLIP experiments |
+| [`backend/tests/`](backend/tests/) | Python and JavaScript tests |
 
 The legacy release uses CLIP ViT-B/32 and RegionCLIP. The launcher uses it when the SigLIP 2 archive is unavailable and the legacy archives and weights are present.
 

@@ -1,0 +1,24 @@
+{
+  "seed": 314,
+  "rank": 32,
+  "epochs": 12,
+  "batch_size": 32,
+  "learning_rate": 0.001,
+  "logit_scale": 20,
+  "identity_penalty": 5,
+  "suggestion_limit": 12,
+  "suggestion_iou": 0.65,
+  "suggestion_context_expansion": 0.2,
+  "suggestion_context_weight": 0.25,
+  "suggestion_labels": [
+    "person", "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl",
+    "banana", "apple", "sandwich", "orange", "broccoli", "carrot", "pizza",
+    "chair", "dining table", "microwave", "oven", "toaster", "sink", "refrigerator"
+  ],
+  "pilot_ids": [
+    "08_1002.jpg", "09_1213.jpg", "12_2594.jpg", "16_2011.jpg", "20_3273.jpg",
+    "08_1535.jpg", "09_1574.jpg", "12_1960.jpg", "16_397.jpg", "20_1848.jpg",
+    "08_2170.jpg", "09_2827.jpg", "12_237.jpg", "16_2423.jpg", "20_2371.jpg",
+    "08_765.jpg", "09_3252.jpg", "12_3383.jpg", "16_3461.jpg", "20_831.jpg"
+  ]
+}
