@@ -519,7 +519,10 @@
     updatePlanLabel();
   }
 
-  function setPlan(query = "", details = [], conditions = []) {
+  let plannedTemporal = null;
+
+  function setPlan(query = "", details = [], conditions = [], temporal = null) {
+    plannedTemporal = temporal;
     $("search-global").value = query;
     $("search-phrases").replaceChildren();
     $("search-conditions").replaceChildren();
@@ -703,7 +706,7 @@
             showPlanStatus("Bấm Tìm kiếm để dùng câu vừa sửa.");
             return;
           }
-          setPlan(plan.global_query_en, plan.detail_queries_en, plan.conditions);
+          setPlan(plan.global_query_en, plan.detail_queries_en, plan.conditions, plan.temporal);
           planKey = key;
           showPlanStatus();
         } catch (err) {
@@ -751,7 +754,8 @@
           "Content-Type": "application/json",
           "X-Search-Original-Query": encodeURIComponent(planKey ? JSON.parse(planKey)[0] : queryInput.value.trim()),
         },
-        body: JSON.stringify({ query, detail_queries: detailQueries, conditions, mode: "clip_region", k: Number(searchLimit.value) }),
+        body: JSON.stringify({ query, detail_queries: detailQueries, conditions, temporal: plannedTemporal,
+          mode: "clip_region", k: Number(searchLimit.value) }),
       });
       renderResults(response.results);
       renderWorkflow("done", response);
@@ -1316,7 +1320,7 @@
     setThinking("zoom", "todo", "");
     try {
       const limit = Math.min(16, Math.max(1, Number(verifyLimit.value) || 4));
-      const ids = results.slice(0, 50).map(row => row.id);
+      const ids = results.slice(0, limit).map(row => row.id);
       const key = JSON.stringify([plan, ids, limit]);
       if (retry) verifyCache.delete(key);
       let pending = verifyCache.get(key);

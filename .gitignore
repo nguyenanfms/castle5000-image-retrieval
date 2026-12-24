@@ -51,6 +51,7 @@ output/
 /experiments/
 /notebooks/
 /backend/tests/*
+!/backend/tests/test_temporal.py
 !/backend/tests/__init__.py
 !/backend/tests/conftest.py
 !/backend/tests/test_qa_reasoning_sync.py
@@ -63,6 +64,7 @@ output/
 !/backend/tests/test_verify_order.js
 /requirements-regions.txt
 /tools/*
+!/tools/evaluate_kis_temporal.py
 !/tools/__init__.py
 !/tools/build_index.py
 !/tools/mock_dres.py

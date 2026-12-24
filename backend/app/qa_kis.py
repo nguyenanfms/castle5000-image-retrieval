@@ -36,12 +36,15 @@ class KisFinder:
     async def find(self, description: str, language: str = "vi") -> KisResult:
         started = time.perf_counter()
         query, details, conditions = description, split_query(description), ()
+        temporal = None
         try:
             plan = await self.planner.plan(description, "auto")
             query, details, conditions = plan.global_query_en, list(plan.detail_queries_en), tuple(plan.conditions)
+            temporal = getattr(plan, "temporal", None)
         except Exception as exc:  # The planner is an aid: search the description as written.
             log.warning("qa_kis_plan_failed error=%s", getattr(exc, "args", [exc])[0])
-        rows, *_ = await self.engine.search_demo(query, self.k, details, "clip_region", conditions, original=description)
+        rows, *_ = await self.engine.search_demo(query, self.k, details, "clip_region", conditions,
+                                                 original=description, **({"temporal": temporal} if temporal else {}))
         ids = [row["id"] for row in rows]
         confirmed, rejected, partial = set(), set(), set()
         # Without image checks QA reads frames in the search order, as the KIS tab lists them. A text-only

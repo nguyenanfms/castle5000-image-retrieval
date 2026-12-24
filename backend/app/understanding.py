@@ -72,6 +72,8 @@ QA_RULES = (
     + ' conditions hold the same visual filters as known_conditions in structured form, only those the '
     'question states about the scene. Never put the asked quantity or answer in conditions: for "how many '
     'cups are on the table when nobody is in the kitchen" use absent person, not a count of cups.'
+    ' Keep any explicit clock time, part of the day, meal or before/after condition that scopes the scene '
+    'in the retrieval description passed to KIS.'
 )
 
 

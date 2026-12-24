@@ -180,20 +180,22 @@ def overview():
 
 def search_flow():
     b = []
-    b.append(lane(25, 70, 1080, 175, "Tìm (≈ 0,3 giây)", "local"))
-    b.append(lane(25, 275, 1080, 175, "Kiểm tra có cơ sở (≈ 5–8 giây, 2–3 lượt Gemini, chạy sau khi kết quả đã hiện)", "gemini"))
+    b.append(lane(25, 70, 1080, 175, "Xếp hạng ảnh KIS", "local"))
+    b.append(lane(25, 275, 1080, 175, "Lọc Gemini tùy chọn · chỉ xét hạng 1 đến N của bảng xếp hạng ban đầu", "gemini"))
     y1, y2 = 105, 310
     xs = [45, 255, 465, 675, 885]
-    row1 = [("user", "user", "Câu hỏi", "Việt / Anh"),
-            ("gemini", "gemini", "Hiểu câu", "cảnh · cụm · điều kiện"),
-            ("local", "search", "SigLIP 2", "câu Anh + câu gõ"),
-            ("local", "regions", "Vùng SigLIP 2", "từng vùng"),
-            ("local", "nobody", "Lọc điều kiện", "vd. không có người")]
-    for x, (k, i, t, s) in zip(xs, row1):
-        b.append(card(x, y1, k, i, t, s, w=170))
-    for a, c in zip(xs, xs[1:]):
-        b.append(arrow(a + 170, y1 + 59, c - 2, y1 + 59))
-    row2 = [("gemini", "tags", "Chọn ảnh để kiểm", "luôn có top 3 tìm kiếm"),
+    row1 = [("user", "user", "Truy vấn", "Việt / Anh"),
+            ("gemini", "gemini", "Hiểu câu", "cảnh · điều kiện · thời gian"),
+            ("local", "search", "Chấm điểm ảnh", "SigLIP 2 + metadata"),
+            ("local", "clock", "Cộng điểm thời gian", "giờ · trước/sau · đầu/cuối"),
+            ("local", "stack", "Gom sự kiện", "giữ một ảnh đại diện"),
+            ("local", "regions", "Kiểm vùng", "điều kiện → xếp hạng")]
+    top_xs = [45, 222, 399, 576, 753, 930]
+    for x, (k, i, t, s) in zip(top_xs, row1):
+        b.append(card(x, y1, k, i, t, s, w=154))
+    for a, c in zip(top_xs, top_xs[1:]):
+        b.append(arrow(a + 154, y1 + 59, c - 2, y1 + 59))
+    row2 = [("local", "tags", "Lấy đúng top N", "vd. chỉ hạng 1 đến 10"),
             ("gemini", "check", "Gemini kiểm", "từng yêu cầu"),
             ("gemini", "zoom", "Phóng to", "xác nhận chủ thể"),
             ("ok", "tags", "Gắn nhãn", "Khớp · Một phần · Không"),
@@ -202,10 +204,11 @@ def search_flow():
         b.append(card(x, y2, k, i, t, s, w=170))
     for a, c in zip(xs, xs[1:]):
         b.append(arrow(a + 170, y2 + 59, c - 2, y2 + 59))
-    b.append(elbow([(970, y1 + 118), (970, 260), (35, 260), (35, y2 + 59), (43, y2 + 59)]))
+    b.append(elbow([(1007, y1 + 118), (1007, 260), (35, 260), (35, y2 + 59), (43, y2 + 59)]))
     b.append(card(885, 480, "dres", "flag", "Nộp DRES", "1 ảnh đúng là đủ", w=170))
     b.append(arrow(970, y2 + 118, 970, 478))
-    b.append(badge(640, 527, "Khớp lên đầu · không khớp xuống cuối · ảnh cùng khoảnh khắc nhận kết quả ≈", "ok"))
+    b.append(badge(530, 505, "Tắt lọc Gemini: hiển thị theo thứ hạng KIS", "local"))
+    b.append(badge(530, 546, "Bật lọc: khớp lên đầu · ảnh không khớp được ẩn và giữ số hạng gốc", "ok"))
     b.append(legend(620))
     return svg(1130, 660, "2 · Tìm ảnh", "\n".join(b))
 
@@ -218,7 +221,7 @@ def qa_flow():
     b.append(card(420, y, "local", "search", "KIS tìm ảnh", "giữ thứ tự Tìm ảnh"))
     b.append(arrow(190, y + 59, 228, y + 59))
     b.append(arrow(380, y + 59, 418, y + 59))
-    b.append(badge(470, 74, "chỉ gửi phần mô tả cảnh", "gemini"))
+    b.append(badge(470, 74, "gửi mô tả cảnh kèm gợi ý thời gian", "gemini"))
     # đọc ảnh theo đợt, song song
     b.append(lane(610, 70, 330, 300, "Đọc ảnh theo đợt (2 ảnh song song)", "local"))
     b.append(card(630, 105, "local", "target", "DINO dò", "khoanh đối tượng", w=140))

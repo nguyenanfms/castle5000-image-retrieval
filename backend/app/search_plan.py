@@ -7,7 +7,7 @@ from unicodedata import normalize
 
 import httpx
 
-from .schemas import SearchPlan
+from .schemas import SearchPlan, TemporalQuery
 from .qa_client import gemini_key_rejected
 from .query_plan_cache import normalize_query, plan_key
 from .understanding import SEARCH_INSTRUCTIONS
@@ -23,6 +23,44 @@ ORIENTED_GARMENT = re.compile(
 )
 # The caption, region-phrase and condition rules are shared with QA planning (understanding.py).
 INSTRUCTIONS = SEARCH_INSTRUCTIONS
+TEMPORAL_INSTRUCTIONS = """
+When timing is stated, output temporal and scope the English caption, phrases and conditions to the
+requested frame. Put actions occurring in a different frame into context, with direction relative to
+the requested frame. For example, 'showing a pineapple, then cuts it; find the showing' gives an after
+context describing cutting the pineapple. Spatial 'behind him' / 'đứng sau thầy' is not temporal.
+For 'first/last image of an event', describe the visible state in boundary and choose first or last.
+Use no temporal fields for historical background, written dates or unstated timing.
+time_windows are alternatives, each with inclusive start_minute, end_minute (minutes since midnight),
+sigma_minutes and weight. An exact hour:minute is a point with sigma 10 (20 if approximate).
+An hour without minutes spans that hour with sigma 30. Both use weight 1.
+For broad periods use sigma 60 and weight 0.7: morning 06–11:59, noon 11–13:59, afternoon
+13–17:59, evening 18–23:59, early morning 05–08:59 and late evening 20–23:59.
+For meals use sigma 60 and weight 0.4: breakfast 06–10:59, lunch 11–14:59, dinner 17–21:59.
+'After lunch' describes lunch before the requested frame, with afternoon as a broad time window.
+'7 giờ tối' is one window for 19:00–19:59. 'Early morning or late evening' has two windows.
+"""
+
+
+def gemini_temporal_schema():
+    # The provider's schema dialect uses uppercase types and optional properties.
+    return {
+        "type": "OBJECT",
+        "properties": {
+            "time_windows": {"type": "ARRAY", "items": {
+                "type": "OBJECT", "required": ["start_minute", "end_minute", "sigma_minutes", "weight"],
+                "properties": {"start_minute": {"type": "INTEGER"}, "end_minute": {"type": "INTEGER"},
+                               "sigma_minutes": {"type": "INTEGER"}, "weight": {"type": "NUMBER"}},
+            }},
+            "context": {"type": "ARRAY", "items": {
+                "type": "OBJECT", "required": ["direction", "description_en"],
+                "properties": {"direction": {"type": "STRING", "enum": ["before", "after"]},
+                               "description_en": {"type": "STRING"}},
+            }},
+            "boundary": {"type": "OBJECT", "required": ["position", "description_en"],
+                         "properties": {"position": {"type": "STRING", "enum": ["first", "last"]},
+                                        "description_en": {"type": "STRING"}}},
+        },
+    }
 
 
 def plan_text(query):
@@ -75,7 +113,9 @@ def compact_region_details(plan):
 
 
 class SearchPlanner:
-    def __init__(self, settings, *, transport=None, plan_store=None, provider=None, model=None, base_url=None, api_key=None):
+    def __init__(self, settings, *, transport=None, plan_store=None, provider=None, model=None, base_url=None,
+                 api_key=None, temporal=None):
+        self.temporal = getattr(settings, "search_temporal_enabled", False) if temporal is None else temporal
         self.provider = (provider or getattr(settings, 'kis_provider', '') or 'gemini').strip().lower()
         if self.provider not in {'gemini', 'ollama', 'openai_compatible'}:
             self.provider = 'gemini'
@@ -121,22 +161,34 @@ class SearchPlanner:
         # request in explicit Vietnamese and automatic mode.
         if language == "vi" and VIETNAMESE_MARKS.intersection(normalize("NFC", query).casefold()):
             language = "auto"
-        key = (plan_text(query), language, self.provider, self.model, PROMPT_VERSION)
+        if self.temporal:
+            try:
+                enhanced = await self._cached_plan(query, language, temporal=True)
+            except SearchPlanError:
+                enhanced = None
+            if enhanced is not None and enhanced.temporal:
+                return enhanced
+        return await self._cached_plan(query, language, temporal=False)
+
+    async def _cached_plan(self, query, language, temporal):
+        # Preserve the separator inside a clock time without affecting sentence punctuation.
+        key_text = plan_text(re.sub(r"(?<=\d):(?=\d)", "_", query) if temporal else query)
+        key = (key_text, language, self.provider, self.model, "castle-search-v15" if temporal else PROMPT_VERSION)
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
         if key not in self.pending:
-            self.pending[key] = asyncio.create_task(self._generate(key, query, language))
+            self.pending[key] = asyncio.create_task(self._generate(key, query, language, temporal))
         return await asyncio.shield(self.pending[key])
 
-    async def _generate(self, key, query, language):
+    async def _generate(self, key, query, language, temporal):
         try:
             stored_key = plan_key("kis", key)
             plan = await self.plan_store.get(stored_key, SearchPlan) if self.plan_store else None
             if plan is None:
                 if not self.model or (self.provider == 'gemini' and not self.keys) or (self.provider != 'gemini' and not self.base_url):
                     raise SearchPlanError("LLM lập truy vấn chưa được cấu hình. Bạn có thể nhập mô tả tiếng Anh.")
-                plan = await self._request_plan(query, language)
+                plan = await self._request_plan(query, language, temporal=temporal)
                 if self.plan_store:
                     plan = await self.plan_store.remember(stored_key, plan)
             self.cache[key] = plan
@@ -146,11 +198,12 @@ class SearchPlanner:
         finally:
             self.pending.pop(key, None)
 
-    async def _request_plan(self, query, language):
+    async def _request_plan(self, query, language, *, temporal=None):
+        temporal = self.temporal if temporal is None else temporal
         if self.provider != "gemini":
-            return await self._request_plan_openai(query, language)
+            return await self._request_plan_openai(query, language, temporal)
         payload = {
-            "systemInstruction": {"parts": [{"text": INSTRUCTIONS}]},
+            "systemInstruction": {"parts": [{"text": INSTRUCTIONS + (TEMPORAL_INSTRUCTIONS if temporal else "")}]},
             "contents": [{"role": "user", "parts": [{"text": json.dumps(
                 {"query": query, "language": language}, ensure_ascii=False,
             )}]}],
@@ -191,6 +244,9 @@ class SearchPlanner:
                 "thinkingConfig": {"thinkingLevel": "MINIMAL"},
             },
         }
+        if temporal:
+            payload["generationConfig"]["responseSchema"]["properties"]["temporal"] = gemini_temporal_schema()
+            payload["generationConfig"]["maxOutputTokens"] = 1600
         try:
             async with asyncio.timeout(self.timeout):
                 response = None
@@ -223,18 +279,23 @@ class SearchPlanner:
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise SearchPlanError("Gemini trả dữ liệu không hợp lệ. Bạn có thể nhập mô tả tiếng Anh.") from None
 
-    async def _request_plan_openai(self, query, language):
+    async def _request_plan_openai(self, query, language, temporal):
         schema_hint = (
             'Return ONLY JSON matching {"global_query_en": "...", "detail_queries_en": ["..."], '
             '"conditions": [{"kind": "absent|exactly|at_least|at_most|action|other|left_of|right_of|above|below|near", '
             '"subject": "...", "target": null, "count": null}]}.'
         )
+        instructions = INSTRUCTIONS
+        if temporal:
+            instructions += TEMPORAL_INSTRUCTIONS
+            schema_hint += " The optional temporal object follows this schema: " + json.dumps(
+                TemporalQuery.model_json_schema())
         payload = {
             "model": self.model,
             "temperature": 0,
             "response_format": {"type": "json_object"},
             "messages": [
-                {"role": "system", "content": INSTRUCTIONS + "\n" + schema_hint},
+                {"role": "system", "content": instructions + "\n" + schema_hint},
                 {"role": "user", "content": json.dumps({"query": query, "language": language}, ensure_ascii=False)},
             ],
         }

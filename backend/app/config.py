@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     search_event_window_s: int = Field(default=14, ge=0, le=120)
     search_event_share: float = Field(default=0.3, ge=0.0, le=1.0)
     search_one_per_event: bool = True
+    search_temporal_enabled: bool = True
     # One text-only Gemini call ranks ~50 candidates by their metadata before images are read (search
     # verification picks its 4 frames from the top; QA reads its first batch from the top).
     search_metadata_rerank: bool = True

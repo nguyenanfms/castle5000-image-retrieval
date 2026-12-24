@@ -30,6 +30,7 @@ from .config import Settings
 from .image_metadata import MetadataStore
 from .metadata_search import MetadataMatcher
 from .events import neighbour_lists, one_per_event, smooth
+from .temporal import Timeline
 from .person_crops import PersonCrops
 from .regions import RegionIndex, iou
 from .regionclip import RegionClipIndex, SigLipRegionIndex
@@ -115,6 +116,8 @@ class SearchEngine:
         except (OSError, ValueError, KeyError, RuntimeError) as exc:
             logging.getLogger('retrieval').warning('Region index unavailable: %s', exc)
         self._global_vectors = self.vector_index.index.reconstruct_n(0, self.num_images)
+        self.timeline = Timeline(self.vector_index.ids)
+        self._image_positions = {image_id: i for i, image_id in enumerate(self.vector_index.ids)}
         self.image_metadata, self.metadata_matcher = self._load_image_metadata()
         self._load_model()
         if isinstance(self.region_index, SigLipRegionIndex):
@@ -151,17 +154,22 @@ class SearchEngine:
             self._event_neighbours = cached
         return cached[1]
 
-    def rank_global(self, query: str, vec: np.ndarray, k: int, details=()) -> list[dict]:
+    def rank_global(self, query: str, vec: np.ndarray, k: int, details=(), temporal_scores=None) -> list[dict]:
         """Rows like VectorIndex.search_vector, ranked by global_scores, smoothed over each event's frames,
         and (search_one_per_event) one frame per event."""
         has_metadata = (getattr(self, 'metadata_matcher', None) is not None
                         and getattr(self.settings, 'search_metadata_weight', 0.0) > 0 and query)
         neighbours = self.event_neighbours() if hasattr(self, 'vector_index') else None
-        if not has_metadata and neighbours is None:
+        if not has_metadata and neighbours is None and temporal_scores is None:
             return self.vector_index.search_vector(vec, k)
         scores = self.global_scores(query, vec, details) if has_metadata else self._global_vectors @ vec[0]
+        if temporal_scores is not None and scores.size:
+            low, high = np.percentile(scores, [10, 90])
+            temporal_scores = max(high - low, 1e-6) * temporal_scores
         if neighbours is not None:
             scores = smooth(scores, neighbours, float(getattr(self.settings, 'search_event_share', 0.0)))
+        if temporal_scores is not None:
+            scores = scores + temporal_scores
         k = min(k, len(scores))
         if neighbours is not None and getattr(self.settings, 'search_one_per_event', False):
             order = np.argsort(-scores, kind='stable')
@@ -397,18 +405,19 @@ class SearchEngine:
         return await self._retrieve_shortlist(index, query, k, details, candidate_k, threshold, weight, context_weight)
 
     async def _retrieve_shortlist(self, index, query, k, details, candidate_k, threshold, weight, context_weight=0.0,
-                                  vec=None):
+                                  vec=None, temporal_scores=None):
         vec = vec if vec is not None else await self.encode_text(query)
         if not details or not isinstance(index, RegionClipIndex):
-            return self.rank_global(query, vec, k, details)
-        baseline = self.rank_global(query, vec, max(k, candidate_k), details)
+            return self.rank_global(query, vec, k, details, temporal_scores)
+        baseline = self.rank_global(query, vec, max(k, candidate_k), details, temporal_scores)
         ranked = await asyncio.to_thread(index.rank_shortlist, baseline, details,
                                          candidate_k, threshold, weight, context_weight)
         return ranked[:k]
 
-    async def search_demo(self, query, k, details, mode, conditions=(), original='', original_weight=None):
+    async def search_demo(self, query, k, details, mode, conditions=(), original='', original_weight=None,
+                          temporal=None):
         blend = float(getattr(self.settings, 'search_original_weight', 0.0) if original_weight is None else original_weight)
-        original = original if blend > 0 else ''
+        original = original if blend > 0 and not temporal else ''
         conditions = tuple(dict.fromkeys(conditions))
         index = self.region_index if isinstance(self.region_index, RegionClipIndex) else None
         candidate_k = min(self.settings.search_candidate_k, self.num_images)
@@ -420,15 +429,27 @@ class SearchEngine:
         detector_version = 'grounding-dino-on-demand-v1' if use_detector else ('regions-only' if conditions else None)
         actual_mode = 'clip_region' if mode == 'clip_region' and (conditions or (details and index)) else 'clip'
         key = ('demo', query, original, blend, k, tuple(details), conditions, mode, version, detector_version,
-               candidate_k, threshold, weight)
+               candidate_k, threshold, weight, temporal.model_dump_json() if temporal else None)
         cached = self._cache_get(key)
         if cached is not None:
             results, checked = cached
             return results, 0, actual_mode, version, checked
         started = time.perf_counter()
         checked = None
+        temporal_scores = None
+        temporal_evidence = []
+        if temporal:
+            descriptions = dict.fromkeys(item.description_en for item in temporal.context)
+            if temporal.boundary:
+                descriptions[temporal.boundary.description_en] = None
+            text_scores = {}
+            for description in descriptions:
+                vec = await self.encode_text(description)
+                text_scores[description] = self._global_vectors @ vec[0]
+            temporal_scores = await asyncio.to_thread(self.timeline.score, temporal, text_scores, temporal_evidence)
         if actual_mode == 'clip_region' and conditions:
-            baseline = self.rank_global(query, await self.query_vector(query, original, blend), self.num_images, details)
+            baseline = self.rank_global(query, await self.query_vector(query, original, blend), self.num_images,
+                                        details, temporal_scores)
             labels = {canonical_label(value) for c in conditions
                       if c.kind not in {'action', 'other'} for value in (c.subject, c.target) if value} if use_detector else set()
             labels.discard(None)
@@ -442,10 +463,11 @@ class SearchEngine:
             checked = len(detections) if use_detector else examined
         elif actual_mode == 'clip_region':
             ranked = await self._retrieve_shortlist(index, query, k, details, candidate_k, threshold, weight,
-                                                    vec=await self.query_vector(query, original, blend))
+                                                    vec=await self.query_vector(query, original, blend),
+                                                    temporal_scores=temporal_scores)
             checked = candidate_k
         else:
-            ranked = self.rank_global(query, await self.query_vector(query, original, blend), k, details)
+            ranked = self.rank_global(query, await self.query_vector(query, original, blend), k, details, temporal_scores)
         results = []
         for rank, row in enumerate(ranked, 1):
             region_label = getattr(index, 'model_label', 'RegionCLIP-RN50')
@@ -453,6 +475,14 @@ class SearchEngine:
             matches = [{**match, 'source': match.get('source') or 'region',
                         'model': match.get('model') or region_label} for match in row.get('matches', [])]
             checks = row.get('conditions') if 'conditions' in row else positive_checks(matches)
+            if temporal_evidence:
+                position = self._image_positions[row['id']]
+                evidence = [
+                    {**item.model_dump(), 'image_id': self.vector_index.ids[other], 'delta_seconds': delta}
+                    for item, frames in temporal_evidence if position in frames
+                    for other, delta in [frames[position]]
+                ]
+                row = {**row, 'temporal_evidence': evidence}
             results.append({**row, 'final_rank': rank, 'clip_rank': row.get('clip_rank', rank),
                             'region_evaluated': row.get('region_evaluated', False),
                             'matches': matches, 'conditions': checks})
