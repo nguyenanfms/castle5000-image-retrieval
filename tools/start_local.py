@@ -20,15 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "runtime"
 DATA = ROOT / "runtime-data"
 MEDIA = "castle5000-media.zip"
-# Current release: SigLIP 2 whole-image and region indexes plus the Gemini image metadata. The SigLIP 2
-# weights (about 4.3 GB) come from Hugging Face on the first start and are cached in .cache/huggingface.
-SIGLIP = "castle5000-siglip2.zip"
-SIGLIP_FILES = {
-    "ids.json", "index.faiss",
-    "regions-siglip2/manifest.json", "regions-siglip2/regions.json", "regions-siglip2/regions.npy",
-    "regions-siglip2/context.npy", "regions-siglip2/text_parity.json",
-    "image-metadata/metadata.jsonl", "image-metadata/manifest.json", "image-metadata/missing.json",
-}
+# The SigLIP 2 indexes and the image metadata are committed in runtime-data/. These four files use Git LFS. The
+# SigLIP 2 weights (about 4.3 GB) come from Hugging Face on the first start and are cached in .cache/huggingface.
+INDEX_FILES = ("index.faiss", "regions-siglip2/regions.json", "regions-siglip2/regions.npy", "regions-siglip2/context.npy")
 # Grounding DINO counts people for QA. The app never downloads weights during a question, so the launcher
 # fetches this pinned snapshot once (about 660 MB) into the Hugging Face cache.
 DINO_REPO = "IDEA-Research/grounding-dino-tiny"
@@ -40,46 +34,47 @@ def lfs_ready(path):
     return path.is_file() and path.stat().st_size >= 1024
 
 
+def extract_media():
+    archive_path = RUNTIME / MEDIA
+    if not lfs_ready(archive_path):
+        print("Downloading the 5,000 images (1.4 GB)...", flush=True)
+        # .lfsconfig keeps runtime/ out of a plain clone; the empty exclude overrides it here.
+        subprocess.run(["git", "lfs", "pull", f"--include=runtime/{MEDIA}", "--exclude="], cwd=ROOT)
+        if not lfs_ready(archive_path):
+            raise ValueError("Could not download the images. Copy the 5,000 .jpg files to runtime-data/images "
+                             "and start again.")
+    print(f"Checking {MEDIA}...", flush=True)
+    with zipfile.ZipFile(archive_path) as archive:
+        members = archive.infolist()
+        names = {member.filename for member in members}
+        if len(members) != 10000 or len(names) != 10000 or not all(MEDIA_PATH.fullmatch(name) for name in names):
+            raise ValueError("The media bundle must contain 5,000 photos and 5,000 thumbnails")
+        digest = json.dumps({member.filename: member.CRC for member in members}, sort_keys=True)
+        marker = DATA / f".{archive_path.stem}.json"
+        reusable = marker.is_file() and marker.read_text(encoding="utf-8") == digest
+        for member in members:
+            target = DATA.joinpath(*PurePosixPath(member.filename).parts)
+            if reusable and target.is_file() and target.stat().st_size == member.file_size:
+                continue
+            if not target.resolve().is_relative_to(DATA.resolve()):
+                raise ValueError(f"Refusing to extract an external path: {target}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_suffix(target.suffix + ".partial")
+            with archive.open(member) as source, temporary.open("wb") as destination:
+                shutil.copyfileobj(source, destination, length=1024 * 1024)
+            temporary.replace(target)
+        marker.write_text(digest, encoding="utf-8")
+
+
 def prepare_data():
-    archives = [RUNTIME / MEDIA, RUNTIME / SIGLIP]
+    for name in INDEX_FILES:
+        if not lfs_ready(DATA / name):
+            raise ValueError(f"runtime-data/{name} is missing or only a Git LFS pointer. "
+                             "Run: git lfs install, then: git lfs pull")
     # Whoever already has the 5,000 images can copy them to runtime-data/images and skip the 1.4 GB media archive.
     own_images = not lfs_ready(RUNTIME / MEDIA) and (DATA / "images").is_dir()
-    if own_images:
-        archives.remove(RUNTIME / MEDIA)
-    for artifact in archives:
-        if not lfs_ready(artifact):
-            raise ValueError(f"Missing Git LFS data for {artifact.name}. Run: git lfs pull "
-                             f'--include="{",".join(f"runtime/{path.name}" for path in archives)}"')
-    print("Release: SigLIP 2", flush=True)
-
-    DATA.mkdir(exist_ok=True)
-    for archive_path in archives:
-        print(f"Checking {archive_path.name}...", flush=True)
-        with zipfile.ZipFile(archive_path) as archive:
-            members = archive.infolist()
-            names = {member.filename for member in members}
-            if len(names) != len(members):
-                raise ValueError(f"Duplicate filenames in {archive_path.name}")
-            if archive_path.name == MEDIA:
-                if len(names) != 10000 or not all(MEDIA_PATH.fullmatch(name) for name in names):
-                    raise ValueError("The media bundle must contain 5,000 photos and 5,000 thumbnails")
-            elif names != SIGLIP_FILES:
-                raise ValueError("SigLIP 2 bundle contents do not match the release")
-            digest = json.dumps({member.filename: member.CRC for member in members}, sort_keys=True)
-            marker = DATA / f".{archive_path.stem}.json"
-            reusable = marker.is_file() and marker.read_text(encoding="utf-8") == digest
-            for member in members:
-                target = DATA.joinpath(*PurePosixPath(member.filename).parts)
-                if reusable and target.is_file() and target.stat().st_size == member.file_size:
-                    continue
-                if not target.resolve().is_relative_to(DATA.resolve()):
-                    raise ValueError(f"Refusing to extract an external path: {target}")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                temporary = target.with_suffix(target.suffix + ".partial")
-                with archive.open(member) as source, temporary.open("wb") as destination:
-                    shutil.copyfileobj(source, destination, length=1024 * 1024)
-                temporary.replace(target)
-            marker.write_text(digest, encoding="utf-8")
+    if not own_images:
+        extract_media()
 
     ids = json.loads((DATA / "ids.json").read_text(encoding="utf-8"))
     if len(ids) != 5000 or len(set(ids)) != len(ids):

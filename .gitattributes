@@ -2,4 +2,8 @@
 /runtime/castle5000-media.zip filter=lfs diff=lfs merge=lfs -text
 /runtime/castle5000-indexes.zip filter=lfs diff=lfs merge=lfs -text
 /runtime/open_clip_model.safetensors filter=lfs diff=lfs merge=lfs -text
-/runtime/castle5000-siglip2.zip filter=lfs diff=lfs merge=lfs -text
+# Keep every byte of the indexes and metadata: their manifests store checksums.
+/runtime-data/** -text
+/runtime-data/index.faiss filter=lfs diff=lfs merge=lfs -text
+/runtime-data/regions-siglip2/regions.json filter=lfs diff=lfs merge=lfs -text
+/runtime-data/regions-siglip2/*.npy filter=lfs diff=lfs merge=lfs -text

@@ -1,0 +1,11 @@
+{
+ "schema": "image-metadata-v1",
+ "normalization": "norm-v1",
+ "models": {
+  "gemini-3.1-flash-lite": 5000
+ },
+ "num_images": 5000,
+ "missing": 0,
+ "ids_sha256": "3fe7cebcb8a1abc88bd12158aab69b9391dd1a9d765eb631ebf89238ebf17e61",
+ "complete": true
+}

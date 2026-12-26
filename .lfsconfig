@@ -1,0 +1,3 @@
+[lfs]
+	# A plain clone gets the indexes only. tools/start_local.py downloads the images when they are missing.
+	fetchexclude = runtime/*

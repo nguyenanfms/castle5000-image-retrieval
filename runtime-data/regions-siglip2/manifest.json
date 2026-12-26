@@ -1,0 +1,19 @@
+{
+ "schema": "siglip-regions-v1",
+ "model": "ViT-SO400M-16-SigLIP2-384",
+ "pretrained": "webli",
+ "dim": 1152,
+ "dtype": "float16",
+ "num_images": 5000,
+ "num_regions": 160000,
+ "context_expansion": 0.2,
+ "source_version": "5e5b2380fb5bf8157f73a02f8388dc9acc600196b8b4fde817b5b92e1832aafa",
+ "regions_sha256": "d07144c340bc52a474ce244b7e6108141af66eb92fa459324595dd9eaf3a3aef",
+ "seconds": 11891.7,
+ "complete": true,
+ "files": {
+  "regions.npy": "9241ec3e47be5c5952a9ed4c621489425feb25a5b471770547e03da9696f21a6",
+  "context.npy": "11d7503448966a2275fcde56c987d661bc00d7bb7344601a779da53fac722e32",
+  "text_parity.json": "221361a223f41dd188a2d7c60cfdac32cbcd87169debb439453bb026f0667104"
+ }
+}

@@ -46,7 +46,7 @@ output/evaluation/*
 !output/evaluation/kis50-llm-planner-no-verify.json
 
 # Local runtime data and retired prototypes.
-/runtime-data/
+/runtime-data/*
 /Final_Project/
 
 # Retired local models, labels and indexes; never loaded by the application.
@@ -126,8 +126,14 @@ Desktop.ini
 # The runtime bundle is distributed through Git LFS.
 !/runtime/castle5000-media.zip
 !/runtime/castle5000-indexes.zip
-!/runtime/castle5000-siglip2.zip
 !/runtime/open_clip_model.safetensors
+
+# The indexes and image metadata are committed where the app reads them; everything else there stays local.
+!/runtime-data/ids.json
+!/runtime-data/index.faiss
+!/runtime-data/image-metadata/
+!/runtime-data/regions-siglip2/
+!/runtime-data/regions-siglip2/*.npy
 
 # Retired files moved out of the way (local only, never pushed).
 backup/

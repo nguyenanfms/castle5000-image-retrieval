@@ -70,39 +70,17 @@ The [system diagrams](docs/so-do-he-thong/index.html) show the same paths in mor
 
 64-bit Python 3.13, Git and Git LFS. About 20 GB of free disk space (the clone, data, model weights and Python environment take about 13 GB after the first start). A GPU is not needed. The first run needs internet access to install dependencies and download model weights.
 
-### 2. Clone and fetch the data
+### 2. Clone
 
-**Windows (PowerShell)**
-
-```powershell
+```sh
 git lfs install
-$env:GIT_LFS_SKIP_SMUDGE = "1"
 git clone https://github.com/nguyenanfms/castle5000-image-retrieval.git
-Remove-Item Env:GIT_LFS_SKIP_SMUDGE
 cd castle5000-image-retrieval
-git lfs pull --include="runtime/castle5000-media.zip,runtime/castle5000-siglip2.zip"
-git lfs ls-files --size
 ```
 
-**macOS or Linux**
+The clone downloads about 1 GB: every index and the image metadata, uncompressed and already in `runtime-data/`, where the app reads them. Nothing has to be unpacked or rebuilt. Use `git clone`, because GitHub's **Download ZIP** leaves out the large files.
 
-```sh
-git lfs install
-GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/nguyenanfms/castle5000-image-retrieval.git
-cd castle5000-image-retrieval
-git lfs pull --include="runtime/castle5000-media.zip,runtime/castle5000-siglip2.zip"
-git lfs ls-files --size
-```
-
-The two archives total about 2.1 GB and hold the 5,000 images, every index and the image metadata, so nothing has to be rebuilt. An asterisk next to each of them in the Git LFS listing means it is available locally.
-
-**If you already have the 5,000 images**, download only the indexes and image metadata (about 0.7 GB). Replace the `git lfs pull` line above with this one:
-
-```sh
-git lfs pull --include="runtime/castle5000-siglip2.zip"
-```
-
-Then create `runtime-data/images/` inside the repository and copy the 5,000 `.jpg` files directly into it. The first start makes the thumbnails.
+The 5,000 images are separate. If you already have them, create `runtime-data/images/` and copy the `.jpg` files directly into it before the first start. Otherwise the first start downloads them (1.4 GB).
 
 ### 3. Add your Gemini keys
 
@@ -131,14 +109,14 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 sh start.sh
 ```
 
-The launcher creates `.venv`, installs the requirements, extracts the archives into `runtime-data/` and starts a mock DRES on port 8090. The first run also downloads SigLIP 2 (about 4.3 GB) and Grounding DINO (about 660 MB) into `.cache/huggingface/`; later runs start in a minute or two.
+The launcher creates `.venv`, installs the requirements, uses the images in `runtime-data/images/` or downloads them, makes the thumbnails and starts a mock DRES on port 8090. The first run also downloads SigLIP 2 (about 4.3 GB) and Grounding DINO (about 660 MB) into `.cache/huggingface/`; later runs start in a minute or two.
 
 When the terminal prints the app URL, open the [search page](http://127.0.0.1:8000/search-v2/), choose **Demo** and sign in with `student` / `student`. The [health endpoint](http://127.0.0.1:8000/health) should show `images: 5000` and `region_ready: true`. Press Ctrl+C in the terminal to stop.
 
 | Option | Use |
 | --- | --- |
 | `--port 8005 --dres-port 8095` | Ports 8000 or 8090 are already in use |
-| `--prepare` | Extract the data into `runtime-data/` and exit without starting the app |
+| `--prepare` | Get the images ready in `runtime-data/` and exit without starting the app |
 
 ### 5. Run against the competition DRES
 
@@ -171,7 +149,7 @@ Ollama is found on its own: the dialog checks the URL in `.env`, then `OLLAMA_HO
 
 ### 7. Search from the command line
 
-Run the commands in steps 7 to 9 from the repository directory, after step 4 has created `.venv` and `runtime-data/`. They use the Python inside `.venv`; on macOS or Linux, write `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
+Run the commands in steps 7 to 9 from the repository directory, after step 4 has created `.venv`. They use the Python inside `.venv`; on macOS or Linux, write `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
 
 Search with an English description:
 
@@ -225,29 +203,17 @@ node backend/tests/test_verify_order.js
 
 ### 9. Rebuild the indexes (optional)
 
-The archives already contain every index, so you only need this after changing the images. `--prepare` puts the images in `runtime-data/images/`.
+The repository already contains every index, so you only need this after changing the images.
 
-The rebuild and packaging tools work in `data/`. Link it to the extracted data once, so a rebuilt index replaces the one the app uses:
-
-```powershell
-New-Item -ItemType Junction -Path data -Target runtime-data
-```
-
-```sh
-ln -s runtime-data data
-```
-
-Whole-image index (writes `data/index.faiss`, `data/ids.json` and thumbnails):
+Whole-image index (replaces `index.faiss`, `ids.json` and the thumbnails in `runtime-data/`):
 
 ```powershell
-.venv\Scripts\python.exe tools/build_index.py --images-dir runtime-data/images --out-dir data --model ViT-SO400M-16-SigLIP2-384 --pretrained webli
+.venv\Scripts\python.exe tools/build_index.py --images-dir runtime-data/images --out-dir runtime-data --model ViT-SO400M-16-SigLIP2-384 --pretrained webli
 ```
 
 A CPU needs hours for 5,000 images. [`Castle5000_SigLIP_Index.ipynb`](notebooks/Castle5000_SigLIP_Index.ipynb) builds the same index on a Kaggle GPU.
 
 The region index holds 160,000 boxes and needs a GPU. Run [`Castle5000_SigLIP_Regions.ipynb`](notebooks/Castle5000_SigLIP_Regions.ipynb) on Kaggle; its first cell lists the inputs. `tools/build_region_index.py` builds the older CLIP region index and needs `requirements-regions.txt`.
-
-`tools/package_release.py` packs the new files into `runtime/castle5000-siglip2.zip`.
 
 ## Asking questions
 
@@ -303,26 +269,25 @@ For the competition server, see step 5.
 | [`frontend/`](frontend/) | The one web UI (served at `/search-v2/`): search, Q&A, evidence inspection and submission |
 | [`backend/app/`](backend/app/) | FastAPI routes, retrieval, QA, and the DRES client |
 | [`runtime/castle5000-media.zip`](runtime/castle5000-media.zip) | 5,000 images and their thumbnails |
-| [`runtime/castle5000-siglip2.zip`](runtime/castle5000-siglip2.zip) | Whole-image FAISS index, SigLIP 2 region index, and precomputed image descriptions |
-| `runtime-data/` | What the app reads, extracted from the two archives: `images/`, `thumbs/`, `index.faiss`, `regions-siglip2/`, and the image metadata in one file, `image-metadata/metadata.jsonl` |
-| [`tools/start_local.py`](tools/start_local.py) | Local startup and archive extraction. Pass `--prepare` to extract the data without starting the app. |
-| [`tools/package_release.py`](tools/package_release.py) | Rebuilds runtime archives from prepared data |
+| [`runtime-data/`](runtime-data/) | What the app reads. In the repository: the whole-image index `index.faiss` with `ids.json`, the region index `regions-siglip2/`, and the image descriptions `image-metadata/metadata.jsonl`. Created on your machine: `images/` and `thumbs/` |
+| [`tools/start_local.py`](tools/start_local.py) | Local startup. Pass `--prepare` to get the images ready without starting the app. |
 | [`experiments/evaluation/`](experiments/evaluation/) | Query sets with accepted frame IDs, including the 50 KIS queries, and the evaluation protocol |
 | [`output/evaluation/kis50-llm-planner-no-verify.json`](output/evaluation/kis50-llm-planner-no-verify.json) | Saved top 100 for the 50 queries, with temporal scoring off and on |
 | [`notebooks/`](notebooks/) | Kaggle and Colab notebooks that build the indexes, and the earlier RegionCLIP experiments |
 | [`backend/tests/`](backend/tests/) | Python and JavaScript tests |
 
-The legacy release uses CLIP ViT-B/32 and RegionCLIP. The launcher uses it when the SigLIP 2 archive is unavailable and the legacy archives and weights are present.
+`runtime/castle5000-indexes.zip` and `runtime/open_clip_model.safetensors` belong to an older version with CLIP ViT-B/32 and RegionCLIP. The launcher does not use them, and a clone does not download them.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| A ZIP is missing or only contains a Git LFS pointer | Repeat the selective `git lfs pull` from the repository directory. With your own images, check that they are directly inside `runtime-data/images/`. |
+| An index is missing or only a Git LFS pointer | Run `git lfs install`, then `git lfs pull` in the repository directory. |
+| `Could not download the images` or `Missing media for ...` | Copy all 5,000 `.jpg` files directly into `runtime-data/images/` and start again. |
 | Port 8000 or 8090 is already in use | Add `--port 8005 --dres-port 8095` to the launcher command and open the URL printed in the terminal. |
 | `ModuleNotFoundError` when running a tool or the tests | Use the Python inside `.venv`, as in step 7. |
 | `Missing index at data\index.faiss` | Your `.env` is older than the current [`.env.example`](.env.example). Copy the six `runtime-data/` paths from it. |
-| The region index is unavailable | Check the launcher output and confirm both archives downloaded and extracted. |
+| The region index is unavailable | Check the launcher output and the files in `runtime-data/regions-siglip2/`. |
 | Gemini returns 429 or 503 | Check quota or service availability, or add backup keys. You can keep searching with manual conditions while Gemini is unavailable. |
 | A Gemini key returns 401 | The key is invalid or revoked. Replace it in `GEMINI_API_KEYS`; the app already skips to the next key. |
 | `.env` fails to load with a parsing error | `GEMINI_API_KEYS` must be a JSON array with double quotes, `["a","b"]`, on one line. |
