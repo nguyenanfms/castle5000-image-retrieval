@@ -68,9 +68,13 @@ The [system diagrams](docs/so-do-he-thong/index.html) show the same paths in mor
 
 ### 1. Requirements
 
-64-bit Python 3.13, Git and Git LFS. About 20 GB of free disk space (the clone, data, model weights and Python environment take about 13 GB after the first start). A GPU is not needed. The first run needs internet access to install dependencies and download model weights.
+- 64-bit [Python 3.13](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads) and [Git LFS](https://git-lfs.com/)
+- About 20 GB of free disk space
+- Internet access for the first start, which installs the dependencies and downloads about 5 GB of model weights
 
-### 2. Clone
+A GPU is not needed.
+
+### 2. Clone and add the images
 
 ```sh
 git lfs install
@@ -78,9 +82,25 @@ git clone https://github.com/nguyenanfms/castle5000-image-retrieval.git
 cd castle5000-image-retrieval
 ```
 
-The clone downloads about 1 GB: every index and the image metadata, uncompressed and already in `runtime-data/`, where the app reads them. Nothing has to be unpacked or rebuilt. Use `git clone`, because GitHub's **Download ZIP** leaves out the large files.
+The clone downloads about 1 GB. It includes every index and the image metadata, already in `runtime-data/` where the app reads them, so nothing has to be unpacked or rebuilt. Use `git clone`: GitHub's **Download ZIP** leaves out the large files.
 
-The 5,000 images are separate. If you already have them, create `runtime-data/images/` and copy the `.jpg` files directly into it before the first start. Otherwise the first start downloads them (1.4 GB).
+Then copy the 5,000 Castle5000 images into `runtime-data/images/`. Keep the original file names, such as `08_1002.jpg`, and put the files directly in that folder.
+
+**Windows (PowerShell)**
+
+```powershell
+New-Item -ItemType Directory -Force runtime-data\images
+Copy-Item "C:\path\to\images\*.jpg" runtime-data\images\
+```
+
+**macOS or Linux**
+
+```sh
+mkdir -p runtime-data/images
+cp /path/to/images/*.jpg runtime-data/images/
+```
+
+If you do not have the images, skip the copy. The first start downloads them (1.4 GB).
 
 ### 3. Add your Gemini keys
 
@@ -109,7 +129,7 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 sh start.sh
 ```
 
-The launcher creates `.venv`, installs the requirements, uses the images in `runtime-data/images/` or downloads them, makes the thumbnails and starts a mock DRES on port 8090. The first run also downloads SigLIP 2 (about 4.3 GB) and Grounding DINO (about 660 MB) into `.cache/huggingface/`; later runs start in a minute or two.
+The launcher creates `.venv`, installs the requirements, makes the thumbnails and starts a mock DRES on port 8090. The first run also downloads SigLIP 2 (about 4.3 GB) and Grounding DINO (about 660 MB) into `.cache/huggingface/`; later runs start in a minute or two.
 
 When the terminal prints the app URL, open the [search page](http://127.0.0.1:8000/search-v2/), choose **Demo** and sign in with `student` / `student`. The [health endpoint](http://127.0.0.1:8000/health) should show `images: 5000` and `region_ready: true`. Press Ctrl+C in the terminal to stop.
 
