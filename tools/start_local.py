@@ -1,6 +1,7 @@
 """Unpack the Castle5000 release and start the local search application."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -41,10 +42,14 @@ def lfs_ready(path):
 
 def prepare_data():
     archives = [RUNTIME / MEDIA, RUNTIME / SIGLIP]
+    # Whoever already has the 5,000 images can copy them to runtime-data/images and skip the 1.4 GB media archive.
+    own_images = not lfs_ready(RUNTIME / MEDIA) and (DATA / "images").is_dir()
+    if own_images:
+        archives.remove(RUNTIME / MEDIA)
     for artifact in archives:
         if not lfs_ready(artifact):
             raise ValueError(f"Missing Git LFS data for {artifact.name}. Run: git lfs pull "
-                             '--include="runtime/castle5000-media.zip,runtime/castle5000-siglip2.zip"')
+                             f'--include="{",".join(f"runtime/{path.name}" for path in archives)}"')
     print("Release: SigLIP 2", flush=True)
 
     DATA.mkdir(exist_ok=True)
@@ -82,11 +87,23 @@ def prepare_data():
     manifest = json.loads((DATA / "regions-siglip2/manifest.json").read_text(encoding="utf-8"))
     if manifest.get("num_images") != len(ids) or not manifest.get("complete"):
         raise ValueError("The SigLIP 2 region index is incomplete")
+    if own_images:
+        make_thumbnails(ids)
     for image in ids:
         if not MEDIA_PATH.fullmatch(f"images/{image}") or not all(
             (DATA / directory / image).is_file() for directory in ("images", "thumbs")
         ):
             raise ValueError(f"Missing media for {image}")
+
+
+def make_thumbnails(ids):
+    missing = [image for image in ids
+               if (DATA / "images" / image).is_file() and not (DATA / "thumbs" / image).is_file()]
+    if missing:
+        from build_index import make_thumbnail
+        print(f"Making {len(missing)} thumbnails...", flush=True)
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(lambda image: make_thumbnail(DATA / "images" / image, DATA / "thumbs" / image, 320), missing))
 
 
 def ensure_detector(env):
@@ -97,7 +114,8 @@ def ensure_detector(env):
     try:
         from huggingface_hub import snapshot_download
         print("Checking Grounding DINO (first start downloads about 660 MB)...", flush=True)
-        path = snapshot_download(DINO_REPO, revision=DINO_REVISION,
+        # One worker: parallel ones race on huggingface_hub's symlink check and fail on Windows (WinError 1314).
+        path = snapshot_download(DINO_REPO, revision=DINO_REVISION, max_workers=1,
                                  cache_dir=str(Path(env["HF_HOME"]) / "hub"))
         env["DETECTION_MODEL_DIR"] = path
     except Exception as error:  # QA still answers; only person counts lose detector boxes.

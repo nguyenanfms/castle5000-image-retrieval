@@ -344,7 +344,7 @@ def main():
     os.environ.setdefault("EMBED_MODEL_NAME", "ViT-SO400M-16-SigLIP2-384")
     os.environ.setdefault("EMBED_PRETRAINED", "webli")
     os.environ.setdefault("SEARCH_REGION_THRESHOLD", "0.1088")
-    os.environ.setdefault("IMAGE_METADATA_DIR", str(ROOT / "data/image-metadata"))
+    os.environ.setdefault("IMAGE_METADATA_DIR", str(ROOT / "runtime-data/image-metadata"))
     if args.offline:
         os.environ["HF_HUB_OFFLINE"] = "1"
     asyncio.run(evaluate(args))

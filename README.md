@@ -96,6 +96,14 @@ git lfs ls-files --size
 
 The two archives total about 2.1 GB and hold the 5,000 images, every index and the image metadata, so nothing has to be rebuilt. An asterisk next to each of them in the Git LFS listing means it is available locally.
 
+**If you already have the 5,000 images**, download only the indexes and image metadata (about 0.7 GB). Replace the `git lfs pull` line above with this one:
+
+```sh
+git lfs pull --include="runtime/castle5000-siglip2.zip"
+```
+
+Then create `runtime-data/images/` inside the repository and copy the 5,000 `.jpg` files directly into it. The first start makes the thumbnails.
+
 ### 3. Add your Gemini keys
 
 The launcher creates `.env` from [`.env.example`](.env.example) on the first run; you can also copy it yourself. Put your [Google AI Studio keys](https://aistudio.google.com/apikey) in one array, which Q&A and the search planner share:
@@ -124,8 +132,6 @@ sh start.sh
 ```
 
 The launcher creates `.venv`, installs the requirements, extracts the archives into `runtime-data/` and starts a mock DRES on port 8090. The first run also downloads SigLIP 2 (about 4.3 GB) and Grounding DINO (about 660 MB) into `.cache/huggingface/`; later runs start in a minute or two.
-
-On Windows, the first start may print `Grounding DINO unavailable ([WinError 1314] ...)` when Developer Mode is off. Image search still works. Stop the app and start it once more: the second start finishes the download, which Q&A needs to count people.
 
 When the terminal prints the app URL, open the [search page](http://127.0.0.1:8000/search-v2/), choose **Demo** and sign in with `student` / `student`. The [health endpoint](http://127.0.0.1:8000/health) should show `images: 5000` and `region_ready: true`. Press Ctrl+C in the terminal to stop.
 
@@ -167,17 +173,7 @@ Ollama is found on its own: the dialog checks the URL in `.env`, then `OLLAMA_HO
 
 Run the commands in steps 7 to 9 from the repository directory, after step 4 has created `.venv` and `runtime-data/`. They use the Python inside `.venv`; on macOS or Linux, write `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
 
-The command-line tools read `data/`, so link it to the extracted data once:
-
-```powershell
-New-Item -ItemType Junction -Path data -Target runtime-data
-```
-
-```sh
-ln -s runtime-data data
-```
-
-Then search with an English description:
+Search with an English description:
 
 ```powershell
 .venv\Scripts\python.exe tools/query_local.py "a man in a striped sweater opens a refrigerator" --top-k 5
@@ -201,7 +197,7 @@ Recompute P@K, R@K, MAP, MRR, nDCG and Hit@K from the saved run on the 50 KIS qu
 
 `before` is the run with temporal scoring off and `after` is the run with it on. Hit@10, Hit@50 and Hit@100 are 26%, 40% and 50% before, and 28%, 44% and 54% after. Hit@K is the share of queries with at least one correct frame in the top K.
 
-To repeat the run itself, with Gemini planning the queries (needs a key and the `data` link from step 7):
+To repeat the run itself, with Gemini planning the queries (needs a key):
 
 ```powershell
 .venv\Scripts\python.exe -m tools.evaluate_kis_temporal --live-planner --dataset experiments/evaluation/kis_castle5000_50.json --output output/evaluation/kis50-new-run.json
@@ -223,7 +219,17 @@ node backend/tests/test_verify_order.js
 
 ### 9. Rebuild the indexes (optional)
 
-The archives already contain every index, so you only need this after changing the images. `--prepare` puts the images in `runtime-data/images/`. With the `data` link from step 7, a rebuilt index replaces the one the app uses.
+The archives already contain every index, so you only need this after changing the images. `--prepare` puts the images in `runtime-data/images/`.
+
+The rebuild and packaging tools work in `data/`. Link it to the extracted data once, so a rebuilt index replaces the one the app uses:
+
+```powershell
+New-Item -ItemType Junction -Path data -Target runtime-data
+```
+
+```sh
+ln -s runtime-data data
+```
 
 Whole-image index (writes `data/index.faiss`, `data/ids.json` and thumbnails):
 
@@ -306,11 +312,10 @@ The legacy release uses CLIP ViT-B/32 and RegionCLIP. The launcher uses it when 
 
 | Symptom | What to check |
 | --- | --- |
-| A ZIP is missing or only contains a Git LFS pointer | Repeat the selective `git lfs pull` from the repository directory. |
+| A ZIP is missing or only contains a Git LFS pointer | Repeat the selective `git lfs pull` from the repository directory. With your own images, check that they are directly inside `runtime-data/images/`. |
 | Port 8000 or 8090 is already in use | Add `--port 8005 --dres-port 8095` to the launcher command and open the URL printed in the terminal. |
 | `ModuleNotFoundError` when running a tool or the tests | Use the Python inside `.venv`, as in step 7. |
-| `Missing index at data\index.faiss` | Create the `data` link from step 7. |
-| `Grounding DINO unavailable ([WinError 1314] ...)` | Stop the app and start it again. |
+| `Missing index at data\index.faiss` | Your `.env` is older than the current [`.env.example`](.env.example). Copy the six `runtime-data/` paths from it. |
 | The region index is unavailable | Check the launcher output and confirm both archives downloaded and extracted. |
 | Gemini returns 429 or 503 | Check quota or service availability, or add backup keys. You can keep searching with manual conditions while Gemini is unavailable. |
 | A Gemini key returns 401 | The key is invalid or revoked. Replace it in `GEMINI_API_KEYS`; the app already skips to the next key. |
