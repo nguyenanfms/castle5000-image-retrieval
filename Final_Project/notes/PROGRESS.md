@@ -611,3 +611,8 @@ cd D:\UIT\DS314\Final_Project
 - Venv mới Python 3.12.16 với PyTorch 2.16.0 CPU, OpenCLIP 3.3.0, Faiss và SentencePiece cài thành công. `pip check` đạt. `setup.ps1` và doctor đọc được đủ 5.000 ảnh, loại 29 ảnh và không có mã DRES trùng hoặc chưa nhận dạng.
 - Đã clone lại `ph` từ GitHub, chạy bootstrap với gói LFS chính thức và chỉ mục dự phòng đã có, rồi chạy `start.ps1` với checkpoint vừa tải. HTTP báo `siglip2_hybrid` với metadata đủ 4.971 ảnh và 21 test card được ẩn. Cosine nhỏ nhất của phép đối chiếu text encoder là `1.000000`, câu laptop QR trả `day1_Kitchen_08_353` hạng 1. Đã kiểm ảnh thu nhỏ, ảnh lân cận, log JSONL, nộp KIS và QA thủ công qua DRES mock. 59 test đạt. Kiểm ảnh và QA bằng Qwen cần cài Ollama và tải model riêng.
 - Đã dựng chỉ mục CLIP từ đầu, không dùng vector đã tính, trên CPU bằng model ViT-B/32 công bố. Dựng đủ 4.971 ảnh với 0 lỗi trong 1.058,32 giây, gồm bước tải model. Tìm thử bằng CLIP + BM25 trên chỉ mục vừa dựng cũng trả `day1_Kitchen_08_353` hạng 1.
+
+## 26/12/2026 · Hướng dẫn Castle Local cho người nhận
+
+- README ở gốc và hướng dẫn tiếng Việt trình bày một cấu hình Castle Local trên nhánh `ph`. Các mục vận hành gồm cài trên Windows, mở cổng 8008, luyện KIS và QA, gửi DRES, bật Qwen và đối chiếu hạng từ log.
+- Đã kiểm tra đường dẫn, liên kết mục, tên nút trên giao diện và đối số lệnh chấm log. Lệnh chấm log dùng `.venv` trong thư mục clone. `git diff --check` đạt.
