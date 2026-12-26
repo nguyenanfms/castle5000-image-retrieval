@@ -4,7 +4,7 @@
 
 ## Cài từ GitHub trên Windows
 
-Cần 64-bit Python 3.11 hoặc 3.12 có lệnh `python`, Git và Git LFS. Chừa khoảng 20 GB trên ổ chứa project và có Internet trong lần cài đầu. Có thể chạy trên CPU. Lệnh `bootstrap.ps1` tạo `.venv` trong project, tải hai gói dữ liệu Git LFS và model SigLIP 2, chuẩn bị metadata và xây chỉ mục CLIP dự phòng. Lần đầu có thể mất nhiều thời gian do tải model và tạo chỉ mục trên CPU. Chạy lại cùng lệnh nếu quá trình tải bị gián đoạn.
+Cần 64-bit Python 3.11 hoặc 3.12 có lệnh `python`, Git và Git LFS. Chừa khoảng 20 GB trên ổ chứa project và có Internet trong lần cài đầu. Có thể chạy trên CPU. Lệnh `bootstrap.ps1` tạo `.venv` trong project, tải hai gói dữ liệu Git LFS và model SigLIP 2, chuẩn bị metadata và xây chỉ mục CLIP dự phòng. Trên máy kiểm tra, riêng bước xây chỉ mục dự phòng trên CPU, gồm tải model CLIP, mất khoảng 18 phút. Giữ PowerShell mở đến khi có dòng `Ready`. Chạy lại cùng lệnh nếu quá trình tải bị gián đoạn.
 
 ```powershell
 $env:GIT_LFS_SKIP_SMUDGE = '1'
