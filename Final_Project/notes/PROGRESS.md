@@ -603,3 +603,10 @@ cd D:\UIT\DS314\Final_Project
 .\scripts\doctor.ps1
 & D:\UIT\.venvs\ml-gpu\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+## 26/12/2026 · Kiểm tra bàn giao nhánh ph
+
+- `scripts/bootstrap.ps1` chuẩn bị venv CPU trong checkout mới, tải hai gói ảnh và chỉ mục từ Git LFS, giải nén bằng `scripts.prepare_release`, cài dependency và tạo chỉ mục CLIP dự phòng. Có đường tải qua GitHub khi Git LFS gián đoạn. Gói SigLIP 2 dùng checkpoint và tokenizer công bố, xác minh SHA-256 khi tải. README ở root dẫn đến hướng dẫn Castle Local trên cổng 8008.
+- Đã tải đủ hai gói LFS chính thức, kiểm SHA-256 và đối chiếu CRC 5.000 ảnh nguồn cùng sáu tệp cần trích từ gói SigLIP 2. Header checkpoint công bố khớp 330 tensor text tower đã lưu. Đã tải và kiểm hash tokenizer từ nguồn công bố.
+- Venv mới Python 3.12.16 với PyTorch 2.16.0 CPU, OpenCLIP 3.3.0, Faiss và SentencePiece cài thành công. `pip check` đạt. `setup.ps1` và doctor đọc được đủ 5.000 ảnh, loại 29 ảnh và không có mã DRES trùng hoặc chưa nhận dạng.
+- Kiểm tra trong thư mục sạch bằng dữ liệu phát hành và các vector CLIP đã có. Tạo chỉ mục 4.971 ảnh, metadata ghép đủ 4.971 ảnh và ẩn 21 test card. HTTP báo `siglip2_hybrid`, cosine nhỏ nhất của phép đối chiếu text encoder là `1.000000`, câu laptop QR trả `day1_Kitchen_08_353` hạng 1. Đã kiểm ảnh thu nhỏ, ảnh lân cận, log JSONL, nộp KIS DRES mock và 59 test. Không dùng DRES thật. Kiểm ảnh và QA bằng Qwen cần cài Ollama và tải model riêng.

@@ -1,5 +1,26 @@
 # Castle Local cho đồ án DS314
 
+<a id="cai-tu-github"></a>
+
+## Cài từ GitHub trên Windows
+
+Cần 64-bit Python 3.11 hoặc 3.12 có lệnh `python`, Git và Git LFS. Chừa khoảng 20 GB trên ổ chứa project và có Internet trong lần cài đầu. Có thể chạy trên CPU. Lệnh `bootstrap.ps1` tạo `.venv` trong project, tải hai gói dữ liệu Git LFS và model SigLIP 2, chuẩn bị metadata và xây chỉ mục CLIP dự phòng. Lần đầu có thể mất nhiều thời gian do tải model và tạo chỉ mục trên CPU. Chạy lại cùng lệnh nếu quá trình tải bị gián đoạn.
+
+```powershell
+$env:GIT_LFS_SKIP_SMUDGE = '1'
+git clone --branch ph --single-branch https://github.com/nguyenanfms/castle5000-image-retrieval.git
+Remove-Item Env:GIT_LFS_SKIP_SMUDGE
+cd castle5000-image-retrieval\Final_Project
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+```
+
+Nếu `python` đang trỏ đến bản khác, truyền `-Python` kèm đường dẫn tới `python.exe` 3.11 hoặc 3.12 khi chạy `bootstrap.ps1`.
+
+Mở `http://127.0.0.1:8008/`. Thử truy vấn `an open silver laptop held close to the camera in a kitchen with a bright QR code on a dark blue screen`. Kết quả kiểm tra đưa `08_353.jpg` lên đầu. Lượt tìm đầu tải bộ mã hóa vào bộ nhớ và có thể chậm hơn các lượt sau. Trang `/api/status` hiển thị `ready: true`, `default_search_mode: siglip2_hybrid` và tình trạng metadata. Dữ liệu công bố có bố cục phẳng, giữ nguyên tên và mã ảnh. Nếu đã có đầy đủ ảnh gốc trong các thư mục Batch, công cụ giữ lại bố cục đó.
+
+Để dùng nút kiểm ảnh và gợi ý QA, cài Ollama, mở Ollama rồi chạy `ollama pull qwen3-vl:4b-instruct`. Tìm ảnh, xem ảnh lân cận và nhập đáp án bằng tay vẫn hoạt động khi chưa có Ollama. Chế độ luyện local dùng DRES mock và không cần tài khoản hoặc API key. DRES thật cần tài khoản của ban tổ chức.
+
 [Mở Castle Local bản chính](http://127.0.0.1:8008/)
 
 ## Kiểm tra trước giờ thi
@@ -59,7 +80,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1 -Port 80
 
 <a id="2-cài-bằng-venv-ml-gpu-có-sẵn"></a>
 
-### Khi chuyển sang máy mới
+### Cài thủ công với tài nguyên đã chuẩn bị
 
 Trong bản clone nhánh `ph`, mở thư mục `Final_Project/`. `partner_repo_dir` trỏ tới thư mục cha chứa `backend/app`. Với bản đặt riêng, trỏ cấu hình này tới thư mục repo partner.
 

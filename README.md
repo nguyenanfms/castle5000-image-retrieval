@@ -1,10 +1,10 @@
 # Tìm ảnh Castle5000
 
+**Chạy nhánh `ph`** theo [hướng dẫn cài Castle Local từ bản clone mới](Final_Project/README_VI.md#cai-tu-github). Ứng dụng nằm trong `Final_Project/` và chạy ở `http://127.0.0.1:8008/`. Mặc định là **SigLIP 2 + BM25**, có tìm kiếm theo metadata từng người và tùy chọn **Qwen3-VL 4B qua Ollama** để kiểm ảnh hoặc gợi ý QA. Hướng dẫn bên dưới dành cho ứng dụng `/search-v2/`.
+
 Ứng dụng tìm ảnh và hỏi đáp trên 5.000 ảnh Castle5000. SigLIP 2 lấy ảnh ứng viên, cộng thêm điểm khớp chữ với metadata từng ảnh (mô tả người, quần áo, đồ vật, trạng thái do Gemini viết sẵn một lần); chỉ mục vùng SigLIP 2 đối chiếu các đối tượng đã chọn và trả về khung trên ảnh gốc. Khi có khóa Gemini, hệ thống kiểm tra lại các ảnh đầu, chỉ ra bằng chứng cho từng yêu cầu, và trả lời câu hỏi về ảnh. Giao diện chạy tại `/search-v2/`.
 
 Sơ đồ hoạt động: mở `docs/so-do-he-thong/index.html` (vẽ lại bằng `python docs/so-do-he-thong/ve_so_do.py`).
-
-Nhánh `ph` có **Castle Local** trong `Final_Project/`, chạy ở `http://127.0.0.1:8006/`. Bản chính mặc định **SigLIP 2 + BM25**, có thêm **BM25 theo người** khi làm KIS và dùng **Qwen3-VL 4B qua Ollama** để kiểm ảnh hoặc gợi ý đáp án QA. Người thi xác nhận nộp KIS hoặc QA. Web có DRES mock để luyện và lưu thứ hạng từng lượt tìm. [Hướng dẫn dùng trong buổi thi](Final_Project/README_VI.md#kiểm-tra-trước-giờ-thi)
 
 ## 1. Chuẩn bị
 
