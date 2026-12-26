@@ -203,6 +203,12 @@ To repeat the run itself, with Gemini planning the queries (needs a key):
 .venv\Scripts\python.exe -m tools.evaluate_kis_temporal --live-planner --dataset experiments/evaluation/kis_castle5000_50.json --output output/evaluation/kis50-new-run.json
 ```
 
+To get the numbers above without a key, replay the query plans that Gemini wrote for the saved run:
+
+```powershell
+.venv\Scripts\python.exe -m tools.evaluate_kis_temporal --live-planner --dataset experiments/evaluation/kis_castle5000_50.json --plans-from output/evaluation/kis50-llm-planner-no-verify.json --output output/evaluation/kis50-replay.json
+```
+
 Add `--limit 2` for a quick check, `--resume` to continue an unfinished report, or `--verify-images 10` to let Gemini check the top frames too. Replace `--live-planner` with `--offline` to run without a key, using time cues extracted locally. Without `--dataset`, the tool expects a DRES export of the competition, which is not in this repository.
 
 In the app, temporal scoring is on by default. Set `SEARCH_TEMPORAL_ENABLED=false` in `.env` and restart to turn it off.
