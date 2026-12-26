@@ -7,6 +7,15 @@ Search 5,000 kitchen images by describing a scene, or ask a question about what 
 | Known-item search (KIS) | `A man in a striped sweater opens a refrigerator` | Ranked frames, matching regions, and nearby frames from the same event |
 | Question answering (QA) | `What are the other people doing while someone opens the refrigerator?` | An answer, source frames, and marked regions when available |
 
+Sample output from the 5,000 images:
+
+| Input | Output |
+| --- | --- |
+| Search: `A man in a striped sweater opens a refrigerator` (no Gemini key) | 50 ranked frames, starting with `15_2645.jpg`, `09_1574.jpg`, `11_1001.jpg`, `16_2054.jpg`, `09_985.jpg` |
+| Q&A: `Trong ảnh có một người cầm máy tính đưa thẳng vào camera, có tổng bao nhiêu người?` | `4 người`, evidence frame `13_341.jpg` with four boxes |
+
+Gemini's wording and its choice of frame can change between runs.
+
 ## How it works
 
 The team uses SigLIP 2 for image retrieval in both KIS and Q&A. The [search history](docs/SEARCH_HISTORY.md) records the query and ranked image IDs for evaluation after the competition.
@@ -57,27 +66,9 @@ The [system diagrams](docs/so-do-he-thong/index.html) show the same paths in mor
 
 ## Set up and run
 
-### Thử truy vấn KIS có thời gian
-
-Bộ lập truy vấn mặc định nhận diện giờ, buổi, hành động trước/sau và ảnh đầu/cuối sự kiện. KIS dùng thời điểm từ tên ảnh và vector hiện có. QA dùng điểm thời gian khi gọi KIS để lấy bằng chứng. Có thể tắt bằng `SEARCH_TEMPORAL_ENABLED=false` trong `.env` rồi khởi động lại backend.
-
-Từ thư mục dự án, chạy `python -m tools.evaluate_kis_temporal --offline` để đánh giá trên đề thi bằng các gợi ý thời gian được trích cục bộ. Hai lượt dùng cùng mô tả cảnh và chỉ thay đổi việc cộng điểm thời gian. Báo cáo JSON ghi hạng đáp án chính thức, top 10 và ảnh bằng chứng trước/sau nếu tìm được.
-
-Để chạy đủ quy trình lúc thi, dùng `python -m tools.evaluate_kis_temporal --live-planner --verify-images 10 --output output/evaluation/kis-temporal-contest-verified10.json`. Chế độ này gửi truy vấn, ảnh ứng viên và các vùng cần đối chiếu tới nhà cung cấp LLM đã cấu hình. Dùng `--resume` với cùng cấu hình để tiếp tục từ báo cáo đang chạy dở.
-
-`Hit@10`, `Hit@50` và `Hit@100` là tỷ lệ truy vấn có ít nhất một ảnh đáp án trong số kết quả tương ứng. Khi bật kiểm chứng ảnh, công cụ kiểm trong 50 ảnh đầu và bổ sung các ảnh tiếp theo từ bộ xếp hạng cục bộ để tính `Hit@100`.
-
-Để đo bộ 50 câu tổng hợp với Gemini tách truy vấn và tắt kiểm chứng ảnh, chạy:
-
-```powershell
-python -m tools.evaluate_kis_temporal --live-planner --dataset experiments/evaluation/kis_castle5000_50.json --output output/evaluation/kis50-llm-planner-no-verify.json
-```
-
-Lượt đo trên 5.000 ảnh đạt Hit@10/50/100 lần lượt 26/40/50% khi tắt xử lý thời gian và 28/44/54% khi bật. Cả ba độ đo được tính từ cùng danh sách 100 ảnh của mỗi cấu hình.
-
 ### 1. Requirements
 
-64-bit Python 3.13, Git and Git LFS. About 20 GB of free disk space for the data, model weights and Python environment. A GPU is not needed. The first run needs internet access to install dependencies and download model weights.
+64-bit Python 3.13, Git and Git LFS. About 20 GB of free disk space (the clone, data, model weights and Python environment take about 13 GB after the first start). A GPU is not needed. The first run needs internet access to install dependencies and download model weights.
 
 ### 2. Clone and fetch the data
 
@@ -103,7 +94,7 @@ git lfs pull --include="runtime/castle5000-media.zip,runtime/castle5000-siglip2.
 git lfs ls-files --size
 ```
 
-The two archives total about 2.1 GB. An asterisk next to each of them in the Git LFS listing means it is available locally.
+The two archives total about 2.1 GB and hold the 5,000 images, every index and the image metadata, so nothing has to be rebuilt. An asterisk next to each of them in the Git LFS listing means it is available locally.
 
 ### 3. Add your Gemini keys
 
@@ -116,7 +107,7 @@ GEMINI_API_KEYS=["key_1","key_2","key_3"]
 
 The first key is used first; when it hits a quota, is overloaded or returns 401, the app moves to the next one. To add a key, add one more item to the array (one key per Google Cloud project spreads the quota). `SEARCH_PLAN_API_KEY` is optional and gives image search its own key, tried before the array.
 
-Keys stay in your local `.env`, which Git ignores, and the browser never sees them. Without keys, image search still works on SigLIP 2 alone.
+Restart the app after editing `.env`. Keys stay in your local `.env`, which Git ignores, and the browser never sees them. Without keys, image search still works; the page marks the two Gemini steps, **Hiểu câu** and **LLM kiểm**, as not configured, and Q&A is unavailable.
 
 ### 4. Start the app (demo DRES)
 
@@ -133,6 +124,8 @@ sh start.sh
 ```
 
 The launcher creates `.venv`, installs the requirements, extracts the archives into `runtime-data/` and starts a mock DRES on port 8090. The first run also downloads SigLIP 2 (about 4.3 GB) and Grounding DINO (about 660 MB) into `.cache/huggingface/`; later runs start in a minute or two.
+
+On Windows, the first start may print `Grounding DINO unavailable ([WinError 1314] ...)` when Developer Mode is off. Image search still works. Stop the app and start it once more: the second start finishes the download, which Q&A needs to count people.
 
 When the terminal prints the app URL, open the [search page](http://127.0.0.1:8000/search-v2/), choose **Demo** and sign in with `student` / `student`. The [health endpoint](http://127.0.0.1:8000/health) should show `images: 5000` and `region_ready: true`. Press Ctrl+C in the terminal to stop.
 
@@ -162,7 +155,7 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1 --real-dres
 sh start.sh --real-dres
 ```
 
-Open the search page, choose **DRES**, sign in with the account the organizers gave you and select the Run ID.
+Open the search page, choose **Thi thật**, sign in with the account the organizers gave you and select the Run ID.
 
 ### 6. Choose the model (optional)
 
@@ -170,38 +163,79 @@ Open the search page, choose **DRES**, sign in with the account the organizers g
 
 Ollama is found on its own: the dialog checks the URL in `.env`, then `OLLAMA_HOST`, then `127.0.0.1:11434`, lists the installed models (models that read images first, which QA needs) and fills in the model and base URL when you pick Ollama. To use it, install [Ollama](https://ollama.com/download), run `ollama pull qwen2.5vl:7b`, and reopen the dialog.
 
-### 7. Rebuild the indexes (optional)
+### 7. Search from the command line
 
-The archives already contain every index, so you only need this after changing the images. `--prepare` puts the images in `runtime-data/images/`.
+Run the commands in steps 7 to 9 from the repository directory, after step 4 has created `.venv` and `runtime-data/`. They use the Python inside `.venv`; on macOS or Linux, write `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
+
+The command-line tools read `data/`, so link it to the extracted data once:
+
+```powershell
+New-Item -ItemType Junction -Path data -Target runtime-data
+```
+
+```sh
+ln -s runtime-data data
+```
+
+Then search with an English description:
+
+```powershell
+.venv\Scripts\python.exe tools/query_local.py "a man in a striped sweater opens a refrigerator" --top-k 5
+```
+
+```text
+0.1995	15_2645.jpg
+0.1901	09_1574.jpg
+0.1850	11_1001.jpg
+0.1818	16_2054.jpg
+0.1801	09_985.jpg
+```
+
+### 8. Evaluate and test
+
+Recompute P@K, R@K, MAP, MRR, nDCG and Hit@K from the saved run on the 50 KIS queries. This needs no model, key or GPU:
+
+```powershell
+.venv\Scripts\python.exe tools/recompute_kis_metrics.py
+```
+
+`before` is the run with temporal scoring off and `after` is the run with it on. Hit@10, Hit@50 and Hit@100 are 26%, 40% and 50% before, and 28%, 44% and 54% after. Hit@K is the share of queries with at least one correct frame in the top K.
+
+To repeat the run itself, with Gemini planning the queries (needs a key and the `data` link from step 7):
+
+```powershell
+.venv\Scripts\python.exe -m tools.evaluate_kis_temporal --live-planner --dataset experiments/evaluation/kis_castle5000_50.json --output output/evaluation/kis50-new-run.json
+```
+
+Add `--limit 2` for a quick check, `--resume` to continue an unfinished report, or `--verify-images 10` to let Gemini check the top frames too. Replace `--live-planner` with `--offline` to run without a key, using time cues extracted locally. Without `--dataset`, the tool expects a DRES export of the competition, which is not in this repository.
+
+In the app, temporal scoring is on by default. Set `SEARCH_TEMPORAL_ENABLED=false` in `.env` and restart to turn it off.
+
+Run the tests (the JavaScript tests need Node.js):
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-regions.txt
+.venv\Scripts\python.exe -m pytest backend/tests
+node backend/tests/test_evidence_overlay.js
+node backend/tests/test_qa_side_tabs.js
+node backend/tests/test_verify_order.js
+```
+
+### 9. Rebuild the indexes (optional)
+
+The archives already contain every index, so you only need this after changing the images. `--prepare` puts the images in `runtime-data/images/`. With the `data` link from step 7, a rebuilt index replaces the one the app uses.
 
 Whole-image index (writes `data/index.faiss`, `data/ids.json` and thumbnails):
 
-```sh
-python tools/build_index.py --images-dir runtime-data/images --out-dir data --model ViT-SO400M-16-SigLIP2-384 --pretrained webli
+```powershell
+.venv\Scripts\python.exe tools/build_index.py --images-dir runtime-data/images --out-dir data --model ViT-SO400M-16-SigLIP2-384 --pretrained webli
 ```
 
 A CPU needs hours for 5,000 images. [`Castle5000_SigLIP_Index.ipynb`](notebooks/Castle5000_SigLIP_Index.ipynb) builds the same index on a Kaggle GPU.
 
 The region index holds 160,000 boxes and needs a GPU. Run [`Castle5000_SigLIP_Regions.ipynb`](notebooks/Castle5000_SigLIP_Regions.ipynb) on Kaggle; its first cell lists the inputs. `tools/build_region_index.py` builds the older CLIP region index and needs `requirements-regions.txt`.
 
-`python tools/package_release.py` packs the new files into `runtime/castle5000-siglip2.zip`.
-
-### 8. Evaluate and test
-
-Recompute P@K, R@K, MAP, MRR, nDCG and Hit@K from the saved run on the 50 KIS queries. This needs no model, key or GPU:
-
-```sh
-python tools/recompute_kis_metrics.py
-```
-
-`before` is the run with temporal scoring off and `after` is the run with it on. To repeat the run itself with Gemini, use the `evaluate_kis_temporal` command [above](#thử-truy-vấn-kis-có-thời-gian). Pass another `--output` path to keep the saved run.
-
-Run the tests:
-
-```sh
-pip install -r requirements-regions.txt
-python -m pytest backend/tests
-```
+`tools/package_release.py` packs the new files into `runtime/castle5000-siglip2.zip`.
 
 ## Asking questions
 
@@ -223,17 +257,15 @@ Measured from `output/qa-api.log` (246 QA questions and 95 checked searches, ret
 | Whole-session people count | about 20 the first time, then 0 (the roster is saved) | about 20 to 30 s |
 | KIS search | 1 to understand the query + about 2.4 to check the top frames | a few seconds |
 
-Repeated requests reuse earlier results, which is why a question asked before returns almost at once:
+Repeated requests reuse earlier results where the table says so. A free Q&A question reads its frames again each time, so its answer can vary:
 
 | Cache | Kept in | Cleared by |
 | --- | --- | --- |
 | Search results | memory, 256 queries | restarting the app |
 | Query understanding (KIS) | `output/search-history-plans.sqlite3` | deleting the file |
 | Frame checks (KIS) | memory, 64 requests | restarting the app |
-| QA answers | memory, 128 answers for 10 minutes | waiting 10 minutes or restarting |
+| QA answers about one opened image | memory, 128 answers for 10 minutes | waiting 10 minutes or restarting |
 | Whole-session roster | `runtime-data/qa-people-roster.json` | deleting the file |
-
-To time a question again, change a word or clear the matching cache.
 
 The search history (`output/search-history.sqlite3`, about 1 MB a day of heavy use) keeps everything by default. Set `SEARCH_HISTORY_KEEP_DAYS=7` in `.env` to keep only the last 7 days; old entries are removed once a day, except searches you graded in **Nhật ký** (they feed MRR and Hit@K). `output/qa-api.log` already rotates at 3 × 2 MB.
 
@@ -276,6 +308,9 @@ The legacy release uses CLIP ViT-B/32 and RegionCLIP. The launcher uses it when 
 | --- | --- |
 | A ZIP is missing or only contains a Git LFS pointer | Repeat the selective `git lfs pull` from the repository directory. |
 | Port 8000 or 8090 is already in use | Add `--port 8005 --dres-port 8095` to the launcher command and open the URL printed in the terminal. |
+| `ModuleNotFoundError` when running a tool or the tests | Use the Python inside `.venv`, as in step 7. |
+| `Missing index at data\index.faiss` | Create the `data` link from step 7. |
+| `Grounding DINO unavailable ([WinError 1314] ...)` | Stop the app and start it again. |
 | The region index is unavailable | Check the launcher output and confirm both archives downloaded and extracted. |
 | Gemini returns 429 or 503 | Check quota or service availability, or add backup keys. You can keep searching with manual conditions while Gemini is unavailable. |
 | A Gemini key returns 401 | The key is invalid or revoked. Replace it in `GEMINI_API_KEYS`; the app already skips to the next key. |
