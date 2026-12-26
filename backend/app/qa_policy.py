@@ -75,7 +75,7 @@ class AnswerPolicy:
     """Validates model output against server-controlled evidence IDs and enforces refusal/ambiguity rules."""
 
     def __init__(self, ground_crops: bool = False):
-        # Per QA_SYSTEM_DESIGN.md Section 3.7: if grounding is not deployed, box=null.
+        # If grounding is not deployed, box=null.
         # When ground_crops=True, crop evidence preserves its verified crop bounding box.
         self._ground_crops = ground_crops
 
@@ -381,7 +381,7 @@ class AnswerPolicy:
         if len(answer_groups) == 1:
             agreed_ans, agreed_ev = next(iter(answer_groups.values()))
             if partial:
-                # Per QA_SYSTEM_DESIGN.md Section 4.7: downgrade to ambiguous when partial budget could change answer.
+                # Downgrade to ambiguous when partial budget could change answer.
                 clarification = (
                     "Kết quả tạm thời trước khi hết ngân sách xét ứng viên."
                     if language == "vi"

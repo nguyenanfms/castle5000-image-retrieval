@@ -265,7 +265,7 @@ Measured from `output/qa-api.log` over 246 QA questions and 95 checked searches,
 
 Other questions read their frames again each time, so the answer can vary.
 
-The [search history](docs/SEARCH_HISTORY.md) in `output/search-history.sqlite3` records each query with its ranked image IDs, about 1 MB per day of heavy use. It keeps everything unless you set `SEARCH_HISTORY_KEEP_DAYS=7` in `.env`, which removes older entries once a day. Searches that you graded in **Nhật ký** always stay, because MRR and Hit@K use them. `output/qa-api.log` rotates at 3 × 2 MB.
+The search history in `output/search-history.sqlite3` records each query with its ranked image IDs, about 1 MB per day of heavy use. It keeps everything unless you set `SEARCH_HISTORY_KEEP_DAYS=7` in `.env`, which removes older entries once a day. Searches that you graded in **Nhật ký** always stay, because MRR and Hit@K use them. `output/qa-api.log` rotates at 3 × 2 MB.
 
 ## Files
 

@@ -43,7 +43,7 @@ Nhánh thời gian mở rộng ±2 vị trí quanh ảnh tìm được trong cù
 
 `python tools/evaluate_qa_reasoning.py` chỉ kiểm tra bộ nhãn, không gọi API; từ chối bộ chưa được duyệt. Thêm `--run` mới gửi câu hỏi qua API local và provider đã cấu hình. Chạy 60 câu trên cả baseline và auto, báo exact-match đáp án, độ đủ bằng chứng, precision dẫn nguồn, thời gian và số bước gọi. Độ đủ truy hồi của baseline không có ảnh đã đọc trong response nên để null; không suy ra từ số lượng kết quả. Báo lỗi dịch vụ riêng. Phép so sánh một ảnh dùng selected_image cho cả hai vì cùng đường xử lý.
 
-Khởi động theo [LOCAL_HOST.md](LOCAL_HOST.md), tải lại trình duyệt để nhận tài nguyên `qa-reasoning-3`. Giữ Gemini key trong .env. Việc đánh giá ảnh thật do chủ dữ liệu chủ động chạy.
+Khởi động theo [README.md](../README.md), tải lại trình duyệt để nhận tài nguyên `qa-reasoning-3`. Giữ Gemini key trong .env. Việc đánh giá ảnh thật do chủ dữ liệu chủ động chạy.
 
 ## Giao diện hai cột
 

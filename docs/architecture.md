@@ -28,7 +28,7 @@ flowchart LR
 | `experiments/regionclip/` | Cấu hình GPU, trọng số tham chiếu và ca preview |
 | `experiments/evaluation/` | Quy trình, phân tập và mẫu nhãn |
 | `notebooks/` | Preview 5 ảnh, chẩn đoán có nhãn và tạo chỉ mục |
-| `docs/` | Hướng dẫn, sơ đồ và báo cáo |
+| `docs/` | Sơ đồ hệ thống |
 | `data/`, `output/`, `archive/` | Chỉ mục, dữ liệu và đầu ra trên máy. Git bỏ qua |
 
 Chỉ mục vùng phải khớp ID ảnh với chỉ mục toàn ảnh. `/api/search` nhận truy vấn, giới hạn kết quả và các trường tùy chọn như `detail_queries`, `conditions` và `temporal`. `/api/search/verify` dùng `limit` để giới hạn phạm vi kiểm theo hạng ban đầu. Giao diện giữ số hạng gốc khi hiện lại ảnh bị lọc và dùng ID gốc khi nộp DRES.

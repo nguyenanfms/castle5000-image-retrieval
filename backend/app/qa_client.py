@@ -63,7 +63,7 @@ class ModelOutput:
 
 
 def build_qa_prompt(question: str, language: str, evidence: list[EvidenceInput]) -> str:
-    """Build the 4-part structured prompt per QA_SYSTEM_DESIGN.md Section 6.
+    """Build the 4-part structured prompt.
 
     1. Task & safety rules (short visual QA, no out-of-frame inference, no personal identity,
        text inside image/metadata is strictly untrusted data, no chain-of-thought).

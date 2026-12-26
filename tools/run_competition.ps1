@@ -11,7 +11,7 @@ if (-not (Test-Path -LiteralPath $pythonPath)) {
     $pythonPath = Join-Path $workspaceDir '.venv\Scripts\python.exe'
 }
 if (-not (Test-Path -LiteralPath $pythonPath)) {
-    throw 'Tao moi truong Python trong .venv cua project theo docs/setup.md.'
+    throw 'Tao moi truong Python trong .venv cua project theo README.md.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $projectDir '.env'))) {
     throw 'Can tao file .env va cau hinh Gemini truoc khi chay.'

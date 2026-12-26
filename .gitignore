@@ -34,7 +34,13 @@ Technical note*.md
 
 # local agent config
 CLAUDE.md
-docs/agents/
+
+# docs/ keeps only the system diagrams; notes and work logs stay local
+/docs/*
+!/docs/so-do-he-thong/
+!/docs/architecture.md
+!/docs/QA_REASONING.md
+/TONG_HOP_*
 
 .cache/
 *.log
