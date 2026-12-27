@@ -2,6 +2,16 @@
 
 Search 5,000 kitchen images by describing a scene, or ask a question about them.
 
+## Team members
+
+**ramdomly** · DS314.R11
+
+- Đinh Hoàng Phong
+- Nguyễn An
+- Hoàng Nguyễn Đại An
+
+## Input and output examples
+
 | Mode | Input | Output |
 | --- | --- | --- |
 | Known-item search (KIS) | `A man in a striped sweater opens a refrigerator` | 50 ranked frames with matching regions and nearby frames from the same event. Without a Gemini key, the list starts with `15_2645.jpg`, `09_1574.jpg`, `11_1001.jpg`, `16_2054.jpg`, `09_985.jpg`. |
@@ -43,7 +53,7 @@ cp /path/to/images/*.jpg runtime-data/images/
 
 If you skip the copy, the first start downloads the images (1.4 GB).
 
-### 3. Start
+### 3. Install dependencies and start the demo
 
 On Windows (PowerShell):
 
