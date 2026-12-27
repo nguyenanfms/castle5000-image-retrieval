@@ -231,7 +231,28 @@ Or let Gemini plan the queries again (needs a key):
 | `--verify-images 10` | Lets Gemini check the top frames too |
 | `--offline` instead of `--live-planner` | Extracts time cues locally, without a key |
 
-Always pass `--dataset`. The default is a DRES export of the competition, which is not in this repository.
+To score the replay instead of the saved rankings, run:
+
+```powershell
+.venv\Scripts\python.exe -m tools.recompute_kis_metrics --report output/evaluation/kis50-replay.json
+```
+
+Use a complete 50-query run with the top 100 saved on both sides. A partial run or a run with image verification cannot supply these metrics.
+
+For Table 4 and the cosine similarities in the report, run `.venv\Scripts\python.exe -m tools.report_collection` after preparing all 5,000 images. It uses the supplied descriptions and index locally.
+
+### Reproduce competition results (private inputs)
+
+The public 50-query benchmark above is self-contained. The following commands require the original competition files. Keep them outside the checkout. In these examples, `../private/` contains the DRES JSON export, the official score CSV (columns `task,group,team,score` plus any extra columns), and the original workstation search history. Use the virtual environment created by the launcher. No API key is needed.
+
+| Report | Command from the repository root (Windows PowerShell) |
+| --- | --- |
+| Tables 7, 8 and 12, team scores and penalties | `.venv\Scripts\python.exe -X utf8 -m tools.report_scores --contest ../private/contest.json --scores ../private/scores.csv` |
+| Table 9, best rank over six hints per task, plus the time-word check in Section 6.2 | `.venv\Scripts\python.exe -m tools.report_kis --contest ../private/contest.json` |
+| Section 5.5, temporal scoring on the 96 official hint variants | `.venv\Scripts\python.exe -m tools.evaluate_kis_temporal --offline --contest ../private/contest.json --output output/evaluation/official-temporal.json` |
+| Table 13, replay with stored query plans | `.venv\Scripts\python.exe -m tools.report_kis --contest ../private/contest.json --log ../private/search-history.sqlite3` |
+
+Table 9 ranks all 5,000 frames before event grouping. The temporal comparison uses the grouped list. The replay loads the competition backend from Git commit `dcfab0f` in a temporary directory, so use a full clone. It reads the SQLite log in read-only mode and checks every returned list against the recorded one. The reference run has 46 searches, 20 hits in the top 50 and 26 misses (21 initial ranking, 4 event grouping, 1 region check). The two `report_kis` runs write `contest-hints.json` and `contest-replay.json` under `output/evaluation/`. Keep these generated reports local.
 
 ### Test
 
@@ -247,13 +268,32 @@ node backend/tests/test_verify_order.js
 
 ### Rebuild the indexes
 
-You only need this after changing the images. The command replaces `index.faiss`, `ids.json` and the thumbnails in `runtime-data/`:
+The supplied indexes are ready to use. Rebuild only to repeat feature extraction. Stop the app first and keep the original files until you have checked the new output. These steps assume the same 5,000 images and filenames. If the images change, regenerate region proposals and descriptions for the changed collection too.
+
+#### Whole-image index (local CPU or GPU)
+
+Run after installation. This uses the launcher's model cache and writes to a separate directory. A full CPU run can take hours. Reduce `--batch-size` if memory is limited.
 
 ```powershell
-.venv\Scripts\python.exe tools/build_index.py --images-dir runtime-data/images --out-dir runtime-data --model ViT-SO400M-16-SigLIP2-384 --pretrained webli
+.venv\Scripts\python.exe tools/build_index.py --images-dir runtime-data/images --out-dir output/rebuilt --model ViT-SO400M-16-SigLIP2-384 --pretrained webli --batch-size 8
 ```
 
-This takes hours on a CPU; [`Castle5000_SigLIP_Index.ipynb`](notebooks/Castle5000_SigLIP_Index.ipynb) builds the same index on a Kaggle GPU. The region index (160,000 boxes) needs a GPU: run [`Castle5000_SigLIP_Regions.ipynb`](notebooks/Castle5000_SigLIP_Regions.ipynb) on Kaggle, whose first cell lists the inputs. `tools/build_region_index.py` builds the older CLIP region index and needs `requirements-regions.txt`.
+Check `output/rebuilt/build_stats.json` for 5,000 indexed images, zero errors and dimension 1,152. Check that the ordered list in `ids.json` matches `runtime-data/ids.json`. To use the rebuild, back up the originals and copy `index.faiss`, `ids.json` and `thumbs/` from `output/rebuilt/` into `runtime-data/`. The app does not require `embeddings.npy`.
+
+#### Region index (Kaggle GPU)
+
+1. Prepare the image input with sibling folders `images/` (5,000 JPGs) and `data/` (a copy of `runtime-data/ids.json` named `ids.json`). Use private inputs only where you have permission. Enable GPU and internet access for the notebooks.
+2. For a GPU whole-image build, run [Castle5000_SigLIP_Index.ipynb](notebooks/Castle5000_SigLIP_Index.ipynb) with that input. The SigLIP 2 output is `castle5000_siglip2_index.zip`. The region notebook's evaluation cell needs `siglip2/index.faiss` from that notebook's output or a copy of the supplied global index at this path.
+3. Run the command below on the local machine. It converts the 160,000 existing RegionCLIP proposals into the input for the region encoder. It checks the manifest and image order and leaves the notebook unchanged.
+
+```powershell
+.venv\Scripts\python.exe tools/make_siglip_region_notebook.py --boxes-only
+```
+
+4. Attach `output/kaggle_siglip_region_boxes/region_boxes.json`, the image input and the global index from step 2 to [Castle5000_SigLIP_Regions.ipynb](notebooks/Castle5000_SigLIP_Regions.ipynb). Run all cells. The notebook encodes both tight crops and expanded crops.
+5. Extract `castle5000_siglip2_regions.zip` separately. Verify that `regions_sha256` in the new manifest matches the SHA-256 of `runtime-data/regions-siglip2/regions.json`. Keep that JSON file and back up the other files. Copy `regions.npy`, `context.npy`, `manifest.json` and `text_parity.json` into the same folder. Restart the demo and check `/health` for 5,000 images and `region_ready: true`.
+
+The [RegionCLIP proposal notebook](notebooks/Castle5000_RegionCLIP_Build.ipynb) documents the original proposal stage. The older `tools/build_region_index.py` builds a different CLIP index.
 
 ## Cost and caching
 

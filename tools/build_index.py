@@ -17,6 +17,9 @@ import sys
 import time
 from pathlib import Path
 
+# Reuse the weights downloaded by the launcher, including on offline runs.
+os.environ.setdefault("HF_HOME", str(Path(__file__).resolve().parents[1] / ".cache/huggingface"))
+
 # See backend/app/search.py for why this must be set before importing
 # faiss/torch together on macOS (silent abort fix alone isn't enough; it
 # segfaults under real load without also pinning OpenMP to 1 thread).

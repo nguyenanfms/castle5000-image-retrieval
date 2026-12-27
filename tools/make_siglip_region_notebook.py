@@ -1,15 +1,15 @@
 """Write the Kaggle notebook that re-encodes the RegionCLIP boxes with SigLIP 2, plus its input dataset.
 
-The 160,000 boxes of data/regions/regions.json (RegionCLIP RPN proposals) are kept; only the region
+The 160,000 boxes of runtime-data/regions-siglip2/regions.json (RegionCLIP RPN proposals) are kept; only the region
 embedding changes: every box is cropped from the photo and encoded with the same SigLIP 2 model as the
 whole-image index, once as is and once expanded by 20% for context. Region and whole-image vectors then
 share one text encoder. No training.
 
 Usage:
-    python tools/make_siglip_region_notebook.py
-    kaggle datasets create -p output/kaggle_siglip_region_boxes      (first time; later: datasets version)
-    kaggle kernels push -p output/kaggle_siglip_region
+    python tools/make_siglip_region_notebook.py --boxes-only
+    Omit --boxes-only to regenerate the notebook and Kaggle metadata as well.
 """
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -17,7 +17,7 @@ from pathlib import Path
 from make_siglip_notebook import CASES, code, md
 
 ROOT = Path(__file__).resolve().parents[1]
-REGIONS = ROOT / "data" / "regions"
+REGIONS = ROOT / "runtime-data" / "regions-siglip2"
 NOTEBOOK = ROOT / "notebooks" / "Castle5000_SigLIP_Regions.ipynb"
 KERNEL_DIR = ROOT / "output" / "kaggle_siglip_region"
 BOXES_DIR = ROOT / "output" / "kaggle_siglip_region_boxes"
@@ -50,17 +50,26 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def write_boxes_dataset():
+def write_boxes_dataset(boxes_only=False):
     manifest = json.loads((REGIONS / "manifest.json").read_text(encoding="utf-8"))
     records = json.loads((REGIONS / "regions.json").read_text(encoding="utf-8"))
-    ids = manifest["ids"]
+    ids = json.loads((REGIONS.parent / "ids.json").read_text(encoding="utf-8"))
+    if sha256(REGIONS / "regions.json") != manifest["regions_sha256"]:
+        raise ValueError("regions.json does not match the SigLIP 2 manifest")
     position = {image_id: i for i, image_id in enumerate(ids)}
     rows = [[position[r["id"]], *[round(v, 6) for v in r["box"]]] for r in records]
+    if len(rows) != manifest["num_regions"] or len(position) != manifest["num_images"]:
+        raise ValueError("Check the number of images and region proposals")
+    if any(a[0] > b[0] for a, b in zip(rows, rows[1:])):
+        raise ValueError("Region order does not match ids.json")
     BOXES_DIR.mkdir(parents=True, exist_ok=True)
     (BOXES_DIR / "region_boxes.json").write_text(json.dumps({
-        "schema": "region-boxes-v1", "source_version": manifest["version"],
+        "schema": "region-boxes-v1", "source_version": manifest["source_version"],
         "regions_sha256": sha256(REGIONS / "regions.json"), "ids": ids, "rows": rows,
     }, separators=(",", ":")), encoding="utf-8")
+    if boxes_only:
+        print(f"wrote {len(rows)} boxes for {len(ids)} images to", BOXES_DIR / "region_boxes.json")
+        return
     (BOXES_DIR / "dataset-metadata.json").write_text(json.dumps({
         "title": "Castle5000 SigLIP region boxes", "id": BOXES_DATASET,
         "licenses": [{"name": "other"}],
@@ -264,13 +273,18 @@ print(summary.to_string())
     md("""
 ## Dùng kết quả
 Tải `castle5000_siglip2_regions.zip` và `eval.json` từ tab Output. `regions_sha256` trong manifest phải khớp với
-`data/regions/regions.json` trên máy (cùng thứ tự khung); bộ mã hóa câu là SigLIP 2 của chỉ mục toàn ảnh.
+`runtime-data/regions-siglip2/regions.json` trên máy (cùng thứ tự khung); bộ mã hóa câu là SigLIP 2 của chỉ mục toàn ảnh.
 """),
 ]
 
 
 def main():
-    write_boxes_dataset()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--boxes-only", action="store_true", help="Leave the notebook unchanged")
+    args = parser.parse_args()
+    write_boxes_dataset(args.boxes_only)
+    if args.boxes_only:
+        return
     notebook = {
         "cells": CELLS,
         "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},

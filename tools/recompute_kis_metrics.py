@@ -1,5 +1,6 @@
 """Recompute P@K, R@K, MAP, MRR, nDCG and Hit@K from the saved 50-query KIS run (no model calls)."""
 
+import argparse
 import json
 import math
 from pathlib import Path
@@ -31,7 +32,9 @@ def scores(row, side, k):
 
 
 if __name__ == "__main__":
-    report = json.loads(REPORT.read_text(encoding="utf-8"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path, default=REPORT, help="Completed 50-query ranking JSON")
+    report = json.loads(parser.parse_args().report.read_text(encoding="utf-8"))
     rows = report["results"]
     assert len(rows) == report["cases_expected"] == 50 and not report["errors"]
     print("mode    K  Precision    Recall       MAP       MRR      nDCG       Hit")
