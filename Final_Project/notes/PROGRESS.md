@@ -616,3 +616,8 @@ cd D:\UIT\DS314\Final_Project
 
 - README ở gốc và hướng dẫn tiếng Việt trình bày một cấu hình Castle Local trên nhánh `ph`. Các mục vận hành gồm cài trên Windows, mở cổng 8008, luyện KIS và QA, gửi DRES, bật Qwen và đối chiếu hạng từ log.
 - Đã kiểm tra đường dẫn, liên kết mục, tên nút trên giao diện và đối số lệnh chấm log. Lệnh chấm log dùng `.venv` trong thư mục clone. `git diff --check` đạt.
+
+## 28/12/2026 · README theo yêu cầu nộp đồ án
+
+- README ở gốc ghi thành viên theo bìa báo cáo, yêu cầu môi trường, bootstrap và nguồn dữ liệu, lệnh dựng chỉ mục, truy vấn, demo KIS và QA, lệnh chấm log và ví dụ đầu ra.
+- Kiểm cú pháp 5 khối PowerShell. Chạy ứng dụng từ mã nhánh `ph` với dữ liệu và chỉ mục local, xác nhận `08_353.jpg` hạng 1, hai lượt nộp KIS và QA được DRES mock ghi nhận, và lệnh chấm log trả `best_rank=1`, `hit_at_5=1`. Rà mẫu khóa API phổ biến trong tệp Git theo dõi, kiểm tra Git bỏ qua `.env` ở gốc và trong `Final_Project`.
