@@ -252,7 +252,7 @@ The public 50-query benchmark above is self-contained. The following commands re
 | Section 5.5, temporal scoring on the 96 official hint variants | `.venv\Scripts\python.exe -m tools.evaluate_kis_temporal --offline --contest ../private/contest.json --output output/evaluation/official-temporal.json` |
 | Table 13, replay with stored query plans | `.venv\Scripts\python.exe -m tools.report_kis --contest ../private/contest.json --log ../private/search-history.sqlite3` |
 
-Table 9 ranks all 5,000 frames before event grouping. The temporal comparison uses the grouped list. The replay loads the competition backend from Git commit `dcfab0f` in a temporary directory, so use a full clone. It reads the SQLite log in read-only mode and checks every returned list against the recorded one. The reference run has 46 searches, 20 hits in the top 50 and 26 misses (21 initial ranking, 4 event grouping, 1 region check). The two `report_kis` runs write `contest-hints.json` and `contest-replay.json` under `output/evaluation/`. Keep these generated reports local.
+Table 9 ranks all 5,000 frames before event grouping. The temporal comparison uses the grouped list. The replay loads the competition backend from Git commit `dcfab0f` in a temporary directory, so use a full clone. It reads the SQLite log in read-only mode and checks every returned list against the recorded one. The reference run has 46 searches, 20 hits in the top 50 and 26 misses (21 ranked below the top 100 after grouping, 4 replaced by nearby frames, 1 at rank 92 with region checks skipped because the KIS11 plan had no details or conditions). The two `report_kis` runs write `contest-hints.json` and `contest-replay.json` under `output/evaluation/`. Keep these generated reports local.
 
 ### Test
 

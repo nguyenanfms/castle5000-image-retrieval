@@ -27,13 +27,16 @@ def load_snapshot(folder):
     sys.path.insert(0, str(folder))
 
 
-def lost_at(rank):
+def lost_at(row):
+    rank = row["rank"]
     if rank["logged"] is not None:
         return "top 50"
     if rank["one_per_event"] is None:
         return "event grouping"
     if rank["one_per_event"] > 100:
         return "initial ranking"
+    if row["mode"] != "clip_region":
+        return "region checks skipped"
     return "region checks"
 
 
@@ -97,7 +100,7 @@ async def replay(engine, tasks, log):
         raise ValueError("No matching searches in the log. Check contest times and log source.")
     if not all(r["same_as_log"] for r in rows):
         raise ValueError("Replay differs from logged results. Check the index and search settings.")
-    out["counts"] = dict(Counter(lost_at(r["rank"]) for r in rows))
+    out["counts"] = dict(Counter(lost_at(r) for r in rows))
     print(out["counts"])
     return out
 
